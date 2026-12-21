@@ -2,6 +2,7 @@ package assent
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/zkrebbekx/sundial"
@@ -36,12 +37,7 @@ func levelIndex(levels []sundial.Level, f sundial.Firing) int {
 
 // containsInt reports whether xs holds x.
 func containsInt(xs []int, x int) bool {
-	for _, v := range xs {
-		if v == x {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(xs, x)
 }
 
 // itoa renders an int for an audit payload's extra map.

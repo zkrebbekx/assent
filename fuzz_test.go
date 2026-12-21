@@ -34,7 +34,7 @@ func FuzzQuorum(f *testing.F) {
 			distinct[idx] = true
 			// Approvals after completion are harmless no-ops; ignore their error
 			// only for the not-pending case, which is the intended terminal.
-			err := e.Decide(ctx(), "fz", Decision{Actor: user(ids[idx]), Approve: true, Reason: "ok", At: mon})
+			err := e.Decide(ctx(), "fz", Decision{Actor: user(ids[idx]), Approve: true, Reason: "ok", At: mon()})
 			if err != nil {
 				t.Fatalf("Decide %s: %v", ids[idx], err)
 			}
@@ -51,10 +51,7 @@ func FuzzQuorum(f *testing.F) {
 		if got := len(s.Chain[0].Decisions); got > n {
 			t.Fatalf("recorded decisions = %d, exceeds quorum %d", got, n)
 		}
-		want := len(distinct)
-		if want > n {
-			want = n
-		}
+		want := min(len(distinct), n)
 		if got := len(s.Chain[0].Decisions); got != want {
 			t.Fatalf("recorded decisions = %d, want min(distinct,n) = %d", got, want)
 		}

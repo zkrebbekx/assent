@@ -1,6 +1,9 @@
 package assent
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // eligibleAt reports whether an authority may decide this step: either it is a
 // named user of the step, or the decision claims a candidate group the step
@@ -46,7 +49,8 @@ func (snap *RequestSnapshot) eligibleAfter(authority Actor, group string) bool {
 // counted decision is an approval.
 func distinctApprovers(st *StepState) map[string]bool {
 	set := make(map[string]bool)
-	for _, d := range st.Decisions {
+	for i := range st.Decisions {
+		d := &st.Decisions[i]
 		if d.Approve {
 			set[d.Authority.ID] = true
 		}
@@ -87,7 +91,8 @@ func ruleMet(st *StepState) bool {
 // approving claim.
 func unanimousMet(st *StepState, approvers map[string]bool) bool {
 	claimedGroups := make(map[string]bool)
-	for _, d := range st.Decisions {
+	for i := range st.Decisions {
+		d := &st.Decisions[i]
 		if d.Approve && d.Group != "" {
 			claimedGroups[d.Group] = true
 		}
@@ -149,10 +154,8 @@ func SeparateSteps(view RequestView, authority Actor, step int) error {
 		if i == step {
 			continue
 		}
-		for _, id := range view.ApprovedBy(i) {
-			if id == authority.ID {
-				return fmt.Errorf("%w: %q already approved step %d", ErrSeparation, authority.ID, i)
-			}
+		if slices.Contains(view.ApprovedBy(i), authority.ID) {
+			return fmt.Errorf("%w: %q already approved step %d", ErrSeparation, authority.ID, i)
 		}
 	}
 	return nil

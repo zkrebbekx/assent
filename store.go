@@ -76,7 +76,7 @@ type StepState struct {
 	// Esc is the step's mutable escalation state. It is exported so a snapshot
 	// serializes the running SLA timer, which is what lets a restart resume
 	// escalation exactly.
-	Esc escState `json:"esc,omitempty"`
+	Esc escState `json:"esc"`
 }
 
 // RequestSnapshot is the complete serializable state of a request: its
@@ -112,19 +112,20 @@ type RequestSnapshot struct {
 // state untouched. The escalation configuration and the timer snapshot are
 // treated as immutable and shared: assent never mutates them in place, it
 // replaces the timer snapshot on each tick.
-func (s RequestSnapshot) clone() RequestSnapshot {
-	out := s
-	out.Chain = make([]StepState, len(s.Chain))
-	for i, st := range s.Chain {
-		cp := st
-		if st.Approvers != nil {
-			cp.Approvers = append([]Assignment(nil), st.Approvers...)
+func (snap *RequestSnapshot) clone() RequestSnapshot {
+	out := *snap
+	out.Chain = make([]StepState, len(snap.Chain))
+	for i := range snap.Chain {
+		// cp is a copy of the step; its slices are replaced, never written.
+		cp := snap.Chain[i]
+		if cp.Approvers != nil {
+			cp.Approvers = append([]Assignment(nil), cp.Approvers...)
 		}
-		if st.Decisions != nil {
-			cp.Decisions = append([]recordedDecision(nil), st.Decisions...)
+		if cp.Decisions != nil {
+			cp.Decisions = append([]recordedDecision(nil), cp.Decisions...)
 		}
-		if st.Esc.Handled != nil {
-			cp.Esc.Handled = append([]int(nil), st.Esc.Handled...)
+		if cp.Esc.Handled != nil {
+			cp.Esc.Handled = append([]int(nil), cp.Esc.Handled...)
 		}
 		out.Chain[i] = cp
 	}

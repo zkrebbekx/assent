@@ -72,18 +72,18 @@ func TestDelegationResolve(t *testing.T) {
 // through delegation, in either direction. Four-eyes must bar the physical
 // actor, not only the counted authority.
 func TestDelegationFourEyesHolds(t *testing.T) {
-	window := Interval{Start: mon.Add(-9 * time.Hour), End: fri.Add(-9 * time.Hour)} // [Mon 00:00, Fri 00:00)
+	window := Interval{Start: mon().Add(-9 * time.Hour), End: fri().Add(-9 * time.Hour)} // [Mon 00:00, Fri 00:00)
 
 	t.Run("Given a delegation TO the maker (bob->alice) and alice is the maker", func(t *testing.T) {
 		bob := user("bob")
 		del := NewDelegations(Delegation{From: bob, To: user("alice"), Window: window})
 		e, _ := newEngine(t, WithDelegations(del))
 		req := Request{ID: "fe1", Maker: user("alice"), Chain: []Step{{Approvers: approvers("bob"), Rule: Unanimous()}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When the maker approves on behalf of bob", func(t *testing.T) {
-			err := e.Decide(ctx(), "fe1", Decision{Actor: user("alice"), OnBehalfOf: &bob, Approve: true, Reason: "self via bob", At: wed})
+			err := e.Decide(ctx(), "fe1", Decision{Actor: user("alice"), OnBehalfOf: &bob, Approve: true, Reason: "self via bob", At: wed()})
 			t.Run("Then it errors: the maker cannot be a checker", func(t *testing.T) {
 				if !errors.Is(err, ErrMakerChecker) {
 					t.Fatalf("err = %v, want ErrMakerChecker", err)
@@ -98,11 +98,11 @@ func TestDelegationFourEyesHolds(t *testing.T) {
 		del := NewDelegations(Delegation{From: alice, To: user("bob"), Window: window})
 		e, _ := newEngine(t, WithDelegations(del))
 		req := Request{ID: "fe2", Maker: user("alice"), Chain: []Step{{Approvers: approvers("alice"), Rule: Unanimous()}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When bob approves on behalf of the maker", func(t *testing.T) {
-			err := e.Decide(ctx(), "fe2", Decision{Actor: user("bob"), OnBehalfOf: &alice, Approve: true, Reason: "as alice", At: wed})
+			err := e.Decide(ctx(), "fe2", Decision{Actor: user("bob"), OnBehalfOf: &alice, Approve: true, Reason: "as alice", At: wed()})
 			t.Run("Then it errors: nobody may decide as the maker", func(t *testing.T) {
 				if !errors.Is(err, ErrMakerChecker) {
 					t.Fatalf("err = %v, want ErrMakerChecker", err)

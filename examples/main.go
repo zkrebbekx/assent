@@ -17,6 +17,9 @@ import (
 	"github.com/zkrebbekx/sundial"
 )
 
+// idLead is the finance lead's actor ID.
+const idLead = "lead"
+
 func main() {
 	ctx := context.Background()
 
@@ -25,7 +28,7 @@ func main() {
 	mon := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
 	fri := time.Date(2026, 1, 9, 0, 0, 0, 0, time.UTC)
 	delegations := assent.NewDelegations(assent.Delegation{
-		From:   assent.Actor{ID: "lead", Name: "Finance Lead"},
+		From:   assent.Actor{ID: idLead, Name: "Finance Lead"},
 		To:     assent.Actor{ID: "deputy", Name: "Finance Deputy"},
 		Window: assent.Interval{Start: mon, End: fri},
 		Series: []string{"expense"},
@@ -57,7 +60,7 @@ func expenseChain(ctx context.Context, eng *assent.Engine) {
 		Subject: "expense-report-1001",
 		Chain: []assent.Step{
 			{Name: "manager", Approvers: []assent.Assignment{{User: "mgr"}}, Rule: assent.Unanimous()},
-			{Name: "finance", Approvers: []assent.Assignment{{User: "lead"}, {User: "cfo"}, {User: "controller"}}, Rule: assent.Quorum(2)},
+			{Name: "finance", Approvers: []assent.Assignment{{User: idLead}, {User: "cfo"}, {User: "controller"}}, Rule: assent.Quorum(2)},
 		},
 	}
 	if err := eng.Submit(ctx, req, at); err != nil {
@@ -70,7 +73,7 @@ func expenseChain(ctx context.Context, eng *assent.Engine) {
 	printState(ctx, eng, "EXP-1001")
 
 	// Step 2: the CFO approves directly; the deputy approves for the absent lead.
-	lead := assent.Actor{ID: "lead"}
+	lead := assent.Actor{ID: idLead}
 	decide(ctx, eng, "EXP-1001", assent.Decision{Actor: assent.Actor{ID: "cfo"}, Approve: true, Reason: "budget ok", At: at})
 	decide(ctx, eng, "EXP-1001", assent.Decision{Actor: assent.Actor{ID: "deputy"}, OnBehalfOf: &lead, Approve: true, Reason: "covering for lead", At: at})
 	printState(ctx, eng, "EXP-1001")
@@ -80,10 +83,11 @@ func expenseChain(ctx context.Context, eng *assent.Engine) {
 	if err != nil {
 		panic(err)
 	}
-	for _, en := range trail {
+	for i := range trail {
+		en := &trail[i]
 		line := fmt.Sprintf("  %02d %-10s step %d  by %-8s", en.Seq, en.Type, en.Step, en.Actor.ID)
 		if en.Authority != nil {
-			line += fmt.Sprintf(" for %s", en.Authority.ID)
+			line += " for " + en.Authority.ID
 		}
 		if en.Reason != "" {
 			line += fmt.Sprintf("  (%s)", en.Reason)
@@ -121,7 +125,8 @@ func escalationScenario(ctx context.Context) {
 			},
 		}},
 	}
-	if err := eng.Submit(ctx, req, start); err != nil {
+	err = eng.Submit(ctx, req, start)
+	if err != nil {
 		panic(err)
 	}
 	fmt.Printf("submitted %s with an 8 working-hour SLA (due %s)\n", req.ID,
@@ -131,14 +136,16 @@ func escalationScenario(ctx context.Context) {
 	// tick. The warn fires at 4h and the breach escalates at 8h.
 	warned, escalated := false, false
 	for sim := start; sim.Before(start.Add(72 * time.Hour)); sim = sim.Add(30 * time.Minute) {
-		if err := eng.Tick(ctx, "REQ-SLA", sim); err != nil {
-			panic(err)
-		}
-		trail, err := eng.Trail(ctx, "REQ-SLA")
+		err = eng.Tick(ctx, "REQ-SLA", sim)
 		if err != nil {
 			panic(err)
 		}
-		for _, en := range trail {
+		trail, trailErr := eng.Trail(ctx, "REQ-SLA")
+		if trailErr != nil {
+			panic(trailErr)
+		}
+		for i := range trail {
+			en := &trail[i]
 			if en.Type == assent.EventWarned && !warned {
 				warned = true
 				fmt.Printf("%s  SLA warn fired\n", sim.Format("Mon 15:04"))

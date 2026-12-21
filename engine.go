@@ -124,12 +124,14 @@ func (e *Engine) Submit(ctx context.Context, req Request, at time.Time) error {
 			return s, err
 		}
 		s.State = ns
-		if err := e.enterStep(&s, 0, at); err != nil {
+		err = e.enterStep(&s, 0, at)
+		if err != nil {
 			return s, err
 		}
-		if err := e.audit(ctx, &s, auditArgs{
+		err = e.audit(ctx, &s, auditArgs{
 			typ: EventSubmitted, step: 0, actor: s.Maker, at: at,
-		}); err != nil {
+		})
+		if err != nil {
 			return s, err
 		}
 		return s, nil
@@ -152,144 +154,28 @@ func (e *Engine) Decide(ctx context.Context, reqID string, d Decision) error {
 		return ErrBadDecision
 	}
 	return e.store.Update(ctx, reqID, func(snap RequestSnapshot) (RequestSnapshot, error) {
-		// Four-eyes is absolute: the person who raised the request may never be
-		// the person who decides it, in any capacity — not directly, and not as
-		// another approver's delegate. This bars the physical actor; the
-		// authority check below bars counting a decision under the maker's own
-		// identity (a delegation from the maker).
-		if d.Actor.ID == snap.Maker.ID {
-			return snap, ErrMakerChecker
-		}
-		// Resolve the authority the decision counts under.
-		authority := d.Actor
-		if d.OnBehalfOf != nil {
-			if !e.deleg.Resolve(*d.OnBehalfOf, d.Actor, snap.Series, d.At) {
-				return snap, ErrNoDelegation
-			}
-			authority = *d.OnBehalfOf
-		}
-
-		// Terminal states: an extra approval consistent with an approved
-		// request is a no-op; anything else is blocked.
-		if snap.State == Approved {
-			if d.Approve && snap.eligibleInAny(authority, d.Group) {
-				return snap, nil
-			}
-			return snap, ErrNotPending
-		}
-		if !e.pending(snap.State) {
-			return snap, ErrNotPending
-		}
-
-		cur := &snap.Chain[snap.StepIndex]
-		if !eligibleAt(cur, authority, d.Group) {
-			if snap.eligibleAfter(authority, d.Group) {
-				return snap, ErrStepNotActive
-			}
-			if snap.eligibleInAny(authority, d.Group) {
-				return snap, nil // an already-completed earlier step
-			}
-			return snap, ErrNotApprover
-		}
-
-		// Write-once: a repeat by the same authority counts once.
-		if findDecision(cur, authority.ID) != nil {
-			return snap, nil
-		}
-
-		// Segregation of duties: the maker cannot be a checker, plus any wider
-		// predicate.
-		if authority.ID == snap.Maker.ID {
-			return snap, ErrMakerChecker
-		}
-		if e.sod != nil {
-			if err := e.sod(RequestView{snap: &snap}, authority, snap.StepIndex); err != nil {
-				return snap, err
-			}
-		}
-
-		// Record the decision.
-		cur.Decisions = append(cur.Decisions, recordedDecision{
-			Actor: d.Actor, Authority: authority, Group: d.Group,
-			Approve: d.Approve, Reason: d.Reason, At: d.At,
-		})
-		approve := d.Approve
-		var authRef *Actor
-		if authority.ID != d.Actor.ID {
-			a := authority
-			authRef = &a
-		}
-		if err := e.audit(ctx, &snap, auditArgs{
-			typ: EventDecision, step: snap.StepIndex, actor: d.Actor, reason: d.Reason,
-			at: d.At, authority: authRef, approve: &approve, group: d.Group,
-		}); err != nil {
+		authority, err := e.authorityFor(&snap, d)
+		if err != nil {
 			return snap, err
 		}
-
-		if !d.Approve {
-			ns, err := e.fire(ctx, snap.State, evReject)
-			if err != nil {
-				return snap, err
-			}
-			snap.State = ns
-			if err := e.audit(ctx, &snap, auditArgs{
-				typ: EventRejected, step: snap.StepIndex, actor: d.Actor, reason: d.Reason, at: d.At,
-			}); err != nil {
-				return snap, err
-			}
-			return snap, nil
+		counts, err := e.admit(&snap, authority, d)
+		if err != nil || !counts {
+			return snap, err
 		}
-
+		cur := &snap.Chain[snap.StepIndex]
+		err = e.record(ctx, &snap, cur, authority, d)
+		if err != nil {
+			return snap, err
+		}
+		if !d.Approve {
+			err = e.reject(ctx, &snap, d)
+			return snap, err
+		}
 		if ruleMet(cur) {
 			return e.completeStep(ctx, snap, d.Actor, d.Reason, d.At)
 		}
 		return snap, nil
 	})
-}
-
-// completeStep advances the chain after the current step's rule is met: it
-// approves the request on the last step, or moves to the next step and starts
-// its SLA clock. actor and reason are attributed to the resulting event.
-func (e *Engine) completeStep(ctx context.Context, snap RequestSnapshot, actor Actor, reason string, at time.Time) (RequestSnapshot, error) {
-	from := snap.StepIndex
-	if from == len(snap.Chain)-1 {
-		ns, err := e.fire(ctx, snap.State, evApprove)
-		if err != nil {
-			return snap, err
-		}
-		snap.State = ns
-		err = e.audit(ctx, &snap, auditArgs{typ: EventApproved, step: from, actor: actor, reason: reason, at: at})
-		return snap, err
-	}
-	ns, err := e.fire(ctx, snap.State, evAdvance)
-	if err != nil {
-		return snap, err
-	}
-	snap.State = ns
-	snap.StepIndex = from + 1
-	if err := e.enterStep(&snap, snap.StepIndex, at); err != nil {
-		return snap, err
-	}
-	err = e.audit(ctx, &snap, auditArgs{
-		typ: EventAdvanced, step: from, actor: actor, reason: reason, at: at,
-		extra: map[string]string{"to": itoa(snap.StepIndex)},
-	})
-	return snap, err
-}
-
-// enterStep starts the step's SLA clock, if it has one, at instant at.
-func (e *Engine) enterStep(snap *RequestSnapshot, idx int, at time.Time) error {
-	st := &snap.Chain[idx]
-	if st.Escalation == nil {
-		return nil
-	}
-	tm, err := sundial.Start(escConfig(st.Escalation), at)
-	if err != nil {
-		return wrapEscalation(err)
-	}
-	sn := tm.Snapshot()
-	st.Esc = escState{Started: true, Timer: &sn}
-	return nil
 }
 
 // Tick advances a request's SLA clock to now and applies any escalation that has
@@ -314,21 +200,9 @@ func (e *Engine) Tick(ctx context.Context, reqID string, now time.Time) error {
 			return snap, wrapEscalation(err)
 		}
 
-		// Record each warn level (a level below the budget) once.
-		for _, f := range tm.Fired(now) {
-			idx := levelIndex(esc.Levels, f)
-			if idx < 0 || containsInt(st.Esc.Handled, idx) {
-				continue
-			}
-			st.Esc.Handled = append(st.Esc.Handled, idx)
-			if f.Level.At < esc.Budget {
-				if err := e.audit(ctx, &snap, auditArgs{
-					typ: EventWarned, step: snap.StepIndex, actor: e.system, at: f.At,
-					extra: map[string]string{"level": f.Level.Name},
-				}); err != nil {
-					return snap, err
-				}
-			}
+		err = e.recordWarnings(ctx, &snap, st, tm, now)
+		if err != nil {
+			return snap, err
 		}
 
 		// Re-snapshot the current step's timer before any advance moves off it.
@@ -345,38 +219,6 @@ func (e *Engine) Tick(ctx context.Context, reqID string, now time.Time) error {
 		}
 		return snap, nil
 	})
-}
-
-// applyEscalation applies the step's breach action once and records it.
-func (e *Engine) applyEscalation(ctx context.Context, snap RequestSnapshot, esc *Escalation, at time.Time) (RequestSnapshot, error) {
-	step := snap.StepIndex
-	st := &snap.Chain[step]
-	switch esc.Action {
-	case EscalateUp:
-		st.Approvers = append(st.Approvers, esc.Fallback)
-		err := e.audit(ctx, &snap, auditArgs{
-			typ: EventEscalated, step: step, actor: e.system, at: at,
-			extra: map[string]string{"action": esc.Action.String(), "fallback": esc.Fallback.User + esc.Fallback.Group},
-		})
-		return snap, err
-	case Reassign:
-		st.Approvers = []Assignment{esc.Fallback}
-		err := e.audit(ctx, &snap, auditArgs{
-			typ: EventEscalated, step: step, actor: e.system, at: at,
-			extra: map[string]string{"action": esc.Action.String(), "fallback": esc.Fallback.User + esc.Fallback.Group},
-		})
-		return snap, err
-	case AutoApprove:
-		if err := e.audit(ctx, &snap, auditArgs{
-			typ: EventAutoApproved, step: step, actor: e.system, at: at,
-			extra: map[string]string{"action": esc.Action.String()},
-		}); err != nil {
-			return snap, err
-		}
-		return e.completeStep(ctx, snap, e.system, "sla auto-approve", at)
-	default:
-		return snap, ErrBadEscalation
-	}
 }
 
 // Withdraw moves a pending request to Withdrawn. Only the maker may withdraw. A
@@ -467,4 +309,199 @@ func (e *Engine) State(ctx context.Context, reqID string) (State, error) {
 		return "", err
 	}
 	return snap.State, nil
+}
+
+// completeStep advances the chain after the current step's rule is met: it
+// approves the request on the last step, or moves to the next step and starts
+// its SLA clock. actor and reason are attributed to the resulting event.
+func (e *Engine) completeStep(ctx context.Context, snap RequestSnapshot, actor Actor, reason string, at time.Time) (RequestSnapshot, error) {
+	from := snap.StepIndex
+	if from == len(snap.Chain)-1 {
+		ns, err := e.fire(ctx, snap.State, evApprove)
+		if err != nil {
+			return snap, err
+		}
+		snap.State = ns
+		err = e.audit(ctx, &snap, auditArgs{typ: EventApproved, step: from, actor: actor, reason: reason, at: at})
+		return snap, err
+	}
+	ns, err := e.fire(ctx, snap.State, evAdvance)
+	if err != nil {
+		return snap, err
+	}
+	snap.State = ns
+	snap.StepIndex = from + 1
+	err = e.enterStep(&snap, snap.StepIndex, at)
+	if err != nil {
+		return snap, err
+	}
+	err = e.audit(ctx, &snap, auditArgs{
+		typ: EventAdvanced, step: from, actor: actor, reason: reason, at: at,
+		extra: map[string]string{"to": itoa(snap.StepIndex)},
+	})
+	return snap, err
+}
+
+// enterStep starts the step's SLA clock, if it has one, at instant at.
+func (e *Engine) enterStep(snap *RequestSnapshot, idx int, at time.Time) error {
+	st := &snap.Chain[idx]
+	if st.Escalation == nil {
+		return nil
+	}
+	tm, err := sundial.Start(escConfig(st.Escalation), at)
+	if err != nil {
+		return wrapEscalation(err)
+	}
+	sn := tm.Snapshot()
+	st.Esc = escState{Started: true, Timer: &sn}
+	return nil
+}
+
+// applyEscalation applies the step's breach action once and records it.
+func (e *Engine) applyEscalation(ctx context.Context, snap RequestSnapshot, esc *Escalation, at time.Time) (RequestSnapshot, error) {
+	step := snap.StepIndex
+	st := &snap.Chain[step]
+	switch esc.Action {
+	case EscalateUp:
+		st.Approvers = append(st.Approvers, esc.Fallback)
+		err := e.audit(ctx, &snap, auditArgs{
+			typ: EventEscalated, step: step, actor: e.system, at: at,
+			extra: map[string]string{extraAction: esc.Action.String(), extraFallback: esc.Fallback.User + esc.Fallback.Group},
+		})
+		return snap, err
+	case Reassign:
+		st.Approvers = []Assignment{esc.Fallback}
+		err := e.audit(ctx, &snap, auditArgs{
+			typ: EventEscalated, step: step, actor: e.system, at: at,
+			extra: map[string]string{extraAction: esc.Action.String(), extraFallback: esc.Fallback.User + esc.Fallback.Group},
+		})
+		return snap, err
+	case AutoApprove:
+		err := e.audit(ctx, &snap, auditArgs{
+			typ: EventAutoApproved, step: step, actor: e.system, at: at,
+			extra: map[string]string{extraAction: esc.Action.String()},
+		})
+		if err != nil {
+			return snap, err
+		}
+		return e.completeStep(ctx, snap, e.system, "sla auto-approve", at)
+	default:
+		return snap, ErrBadEscalation
+	}
+}
+
+// authorityFor returns the identity a decision counts under: the actor, or the
+// principal the actor holds a delegation from. Four-eyes is absolute: the
+// person who raised the request may never decide it, in any capacity — not
+// directly, and not as another approver's delegate. This bars the physical
+// actor; admit bars counting a decision under the maker's own identity (a
+// delegation from the maker).
+func (e *Engine) authorityFor(snap *RequestSnapshot, d Decision) (Actor, error) {
+	if d.Actor.ID == snap.Maker.ID {
+		return Actor{}, ErrMakerChecker
+	}
+	if d.OnBehalfOf == nil {
+		return d.Actor, nil
+	}
+	if !e.deleg.Resolve(*d.OnBehalfOf, d.Actor, snap.Series, d.At) {
+		return Actor{}, ErrNoDelegation
+	}
+	return *d.OnBehalfOf, nil
+}
+
+// admit reports whether a decision under authority counts on the active step.
+// It returns false and nil for a harmless no-op: an extra approval of an
+// approved request, a decision on an already-completed earlier step, or a
+// repeat by the same authority (write-once).
+func (e *Engine) admit(snap *RequestSnapshot, authority Actor, d Decision) (bool, error) {
+	// Terminal states: an extra approval consistent with an approved request
+	// is a no-op; anything else is blocked.
+	if snap.State == Approved {
+		if d.Approve && snap.eligibleInAny(authority, d.Group) {
+			return false, nil
+		}
+		return false, ErrNotPending
+	}
+	if !e.pending(snap.State) {
+		return false, ErrNotPending
+	}
+	cur := &snap.Chain[snap.StepIndex]
+	if !eligibleAt(cur, authority, d.Group) {
+		if snap.eligibleAfter(authority, d.Group) {
+			return false, ErrStepNotActive
+		}
+		if snap.eligibleInAny(authority, d.Group) {
+			return false, nil // an already-completed earlier step
+		}
+		return false, ErrNotApprover
+	}
+	if findDecision(cur, authority.ID) != nil {
+		return false, nil
+	}
+	// Segregation of duties: the maker cannot be a checker, plus any wider
+	// predicate.
+	if authority.ID == snap.Maker.ID {
+		return false, ErrMakerChecker
+	}
+	if e.sod != nil {
+		err := e.sod(RequestView{snap: snap}, authority, snap.StepIndex)
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// record appends the decision to the active step cur and writes its audit
+// event. The event names the authority only when it differs from the actor.
+func (e *Engine) record(ctx context.Context, snap *RequestSnapshot, cur *StepState, authority Actor, d Decision) error {
+	cur.Decisions = append(cur.Decisions, recordedDecision{
+		Actor: d.Actor, Authority: authority, Group: d.Group,
+		Approve: d.Approve, Reason: d.Reason, At: d.At,
+	})
+	approve := d.Approve
+	var authRef *Actor
+	if authority.ID != d.Actor.ID {
+		authRef = &authority
+	}
+	return e.audit(ctx, snap, auditArgs{
+		typ: EventDecision, step: snap.StepIndex, actor: d.Actor, reason: d.Reason,
+		at: d.At, authority: authRef, approve: &approve, group: d.Group,
+	})
+}
+
+// reject moves the request to Rejected and writes the rejection event.
+func (e *Engine) reject(ctx context.Context, snap *RequestSnapshot, d Decision) error {
+	ns, err := e.fire(ctx, snap.State, evReject)
+	if err != nil {
+		return err
+	}
+	snap.State = ns
+	return e.audit(ctx, snap, auditArgs{
+		typ: EventRejected, step: snap.StepIndex, actor: d.Actor, reason: d.Reason, at: d.At,
+	})
+}
+
+// recordWarnings records, once each, the warn levels (levels below the budget)
+// that tm has fired by now on step st.
+func (e *Engine) recordWarnings(ctx context.Context, snap *RequestSnapshot, st *StepState, tm *sundial.Timer, now time.Time) error {
+	esc := st.Escalation
+	for _, f := range tm.Fired(now) {
+		idx := levelIndex(esc.Levels, f)
+		if idx < 0 || containsInt(st.Esc.Handled, idx) {
+			continue
+		}
+		st.Esc.Handled = append(st.Esc.Handled, idx)
+		if f.Level.At >= esc.Budget {
+			continue
+		}
+		err := e.audit(ctx, snap, auditArgs{
+			typ: EventWarned, step: snap.StepIndex, actor: e.system, at: f.At,
+			extra: map[string]string{extraLevel: f.Level.Name},
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

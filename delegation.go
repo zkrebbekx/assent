@@ -1,6 +1,7 @@
 package assent
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -43,7 +44,8 @@ func (d *Delegations) Add(g Delegation) {
 func (d *Delegations) Resolve(from, to Actor, series string, at time.Time) bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	for _, g := range d.items {
+	for i := range d.items {
+		g := &d.items[i]
 		if g.From.ID != from.ID || g.To.ID != to.ID {
 			continue
 		}
@@ -63,12 +65,7 @@ func seriesInScope(scope []string, series string) bool {
 	if len(scope) == 0 {
 		return true
 	}
-	for _, s := range scope {
-		if s == series {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(scope, series)
 }
 
 // noDelegations is the default resolver: it grants nothing, so a decision made

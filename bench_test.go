@@ -14,10 +14,10 @@ func BenchmarkDecideAdvance(b *testing.B) {
 	for i := 0; b.Loop(); i++ {
 		id := "b" + itoa(i)
 		req := Request{ID: id, Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone()}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			b.Fatal(err)
 		}
-		if err := e.Decide(ctx(), id, Decision{Actor: user("a"), Approve: true, Reason: "ok", At: mon}); err != nil {
+		if err := e.Decide(ctx(), id, Decision{Actor: user("a"), Approve: true, Reason: "ok", At: mon()}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -32,11 +32,11 @@ func BenchmarkQuorum(b *testing.B) {
 	for i := 0; b.Loop(); i++ {
 		id := "q" + itoa(i)
 		req := Request{ID: id, Maker: user("m"), Chain: []Step{{Approvers: approvers("a", "b", "c", "d", "e"), Rule: Quorum(3)}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			b.Fatal(err)
 		}
 		for _, who := range []string{"a", "b", "c"} {
-			if err := e.Decide(ctx(), id, Decision{Actor: user(who), Approve: true, Reason: "ok", At: mon}); err != nil {
+			if err := e.Decide(ctx(), id, Decision{Actor: user(who), Approve: true, Reason: "ok", At: mon()}); err != nil {
 				b.Fatal(err)
 			}
 		}

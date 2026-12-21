@@ -24,11 +24,11 @@ func TestGolden1SequentialChain(t *testing.T) {
 				{Name: "B", Approvers: approvers("finance"), Rule: Unanimous()},
 			},
 		}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When mgr approves step A", func(t *testing.T) {
-			mustApprove(t, e, "g1", "mgr", "ok", mon)
+			mustApprove(t, e, "g1", "mgr", "ok", mon())
 			t.Run("Then the request stays Pending on step B", func(t *testing.T) {
 				mustState(t, e, "g1", Pending)
 				if idx := snap(t, e, "g1").StepIndex; idx != 1 {
@@ -36,7 +36,7 @@ func TestGolden1SequentialChain(t *testing.T) {
 				}
 			})
 			t.Run("When finance approves step B", func(t *testing.T) {
-				mustApprove(t, e, "g1", "finance", "ok", mon)
+				mustApprove(t, e, "g1", "finance", "ok", mon())
 				t.Run("Then the request is Approved", func(t *testing.T) {
 					mustState(t, e, "g1", Approved)
 				})
@@ -54,11 +54,11 @@ func TestGolden1SequentialChain(t *testing.T) {
 				{Approvers: approvers("finance"), Rule: Unanimous()},
 			},
 		}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When finance approves step B before step A is active", func(t *testing.T) {
-			err := e.Decide(ctx(), "g1b", Decision{Actor: user("finance"), Approve: true, Reason: "x", At: mon})
+			err := e.Decide(ctx(), "g1b", Decision{Actor: user("finance"), Approve: true, Reason: "x", At: mon()})
 			t.Run("Then it errors: the step is not active", func(t *testing.T) {
 				if !errors.Is(err, ErrStepNotActive) {
 					t.Fatalf("err = %v, want ErrStepNotActive", err)
@@ -74,13 +74,13 @@ func TestGolden2ParallelUnanimous(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "g2", user("maker"), Unanimous(), "a", "b", "c")
 		t.Run("When a and b approve", func(t *testing.T) {
-			mustApprove(t, e, "g2", "a", "ok", mon)
-			mustApprove(t, e, "g2", "b", "ok", mon)
+			mustApprove(t, e, "g2", "a", "ok", mon())
+			mustApprove(t, e, "g2", "b", "ok", mon())
 			t.Run("Then the request stays Pending", func(t *testing.T) {
 				mustState(t, e, "g2", Pending)
 			})
 			t.Run("When c approves", func(t *testing.T) {
-				mustApprove(t, e, "g2", "c", "ok", mon)
+				mustApprove(t, e, "g2", "c", "ok", mon())
 				t.Run("Then the step completes and the request is Approved", func(t *testing.T) {
 					mustState(t, e, "g2", Approved)
 				})
@@ -92,7 +92,7 @@ func TestGolden2ParallelUnanimous(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "g2b", user("maker"), Unanimous(), "a", "b", "c")
 		t.Run("When b rejects", func(t *testing.T) {
-			err := e.Decide(ctx(), "g2b", Decision{Actor: user("b"), Approve: false, Reason: "no", At: mon})
+			err := e.Decide(ctx(), "g2b", Decision{Actor: user("b"), Approve: false, Reason: "no", At: mon()})
 			if err != nil {
 				t.Fatalf("Decide reject: %v", err)
 			}
@@ -108,18 +108,18 @@ func TestGolden3QuorumMofN(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "g3", user("maker"), Quorum(3), "a", "b", "c", "d", "e")
 		t.Run("When two approve", func(t *testing.T) {
-			mustApprove(t, e, "g3", "a", "ok", mon)
-			mustApprove(t, e, "g3", "b", "ok", mon)
+			mustApprove(t, e, "g3", "a", "ok", mon())
+			mustApprove(t, e, "g3", "b", "ok", mon())
 			t.Run("Then the step is not yet complete (2 of 3)", func(t *testing.T) {
 				mustState(t, e, "g3", Pending)
 			})
 			t.Run("When a third distinct actor approves", func(t *testing.T) {
-				mustApprove(t, e, "g3", "c", "ok", mon)
+				mustApprove(t, e, "g3", "c", "ok", mon())
 				t.Run("Then the step completes at exactly three", func(t *testing.T) {
 					mustState(t, e, "g3", Approved)
 				})
 				t.Run("Then a fourth approval is a no-op", func(t *testing.T) {
-					if err := e.Decide(ctx(), "g3", Decision{Actor: user("d"), Approve: true, Reason: "late", At: mon}); err != nil {
+					if err := e.Decide(ctx(), "g3", Decision{Actor: user("d"), Approve: true, Reason: "late", At: mon()}); err != nil {
 						t.Fatalf("fourth Decide = %v, want nil no-op", err)
 					}
 					got := len(snap(t, e, "g3").Chain[0].Decisions)
@@ -137,7 +137,7 @@ func TestGolden4Anyone(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "g4", user("maker"), Anyone(), "a", "b", "c")
 		t.Run("When the first approval arrives", func(t *testing.T) {
-			mustApprove(t, e, "g4", "a", "ok", mon)
+			mustApprove(t, e, "g4", "a", "ok", mon())
 			t.Run("Then the step completes and the request is Approved", func(t *testing.T) {
 				mustState(t, e, "g4", Approved)
 				if got := len(snap(t, e, "g4").Chain[0].Decisions); got != 1 {
@@ -153,7 +153,7 @@ func TestGolden5FourEyes(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "g5", user("alice"), Anyone(), "alice", "bob")
 		t.Run("When alice tries to approve her own request", func(t *testing.T) {
-			err := e.Decide(ctx(), "g5", Decision{Actor: user("alice"), Approve: true, Reason: "self", At: mon})
+			err := e.Decide(ctx(), "g5", Decision{Actor: user("alice"), Approve: true, Reason: "self", At: mon()})
 			t.Run("Then it errors: the maker cannot be a checker", func(t *testing.T) {
 				if !errors.Is(err, ErrMakerChecker) {
 					t.Fatalf("err = %v, want ErrMakerChecker", err)
@@ -161,7 +161,7 @@ func TestGolden5FourEyes(t *testing.T) {
 				mustState(t, e, "g5", Pending)
 			})
 			t.Run("Then bob can still approve", func(t *testing.T) {
-				mustApprove(t, e, "g5", "bob", "ok", mon)
+				mustApprove(t, e, "g5", "bob", "ok", mon())
 				mustState(t, e, "g5", Approved)
 			})
 		})
@@ -173,7 +173,7 @@ func TestGolden6Delegation(t *testing.T) {
 		del := NewDelegations(Delegation{
 			From:   user("bob"),
 			To:     user("carol"),
-			Window: Interval{Start: mon.Add(-9 * time.Hour), End: fri.Add(-9 * time.Hour)}, // [Mon 00:00, Fri 00:00)
+			Window: Interval{Start: mon().Add(-9 * time.Hour), End: fri().Add(-9 * time.Hour)}, // [Mon 00:00, Fri 00:00)
 			Series: []string{"expense"},
 		})
 		e, _ := newEngine(t, WithDelegations(del))
@@ -183,12 +183,12 @@ func TestGolden6Delegation(t *testing.T) {
 			Series: "expense",
 			Chain:  []Step{{Approvers: approvers("bob"), Rule: Unanimous()}},
 		}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		bob := user("bob")
 		t.Run("When carol approves on behalf of bob on Wednesday", func(t *testing.T) {
-			err := e.Decide(ctx(), "g6", Decision{Actor: user("carol"), OnBehalfOf: &bob, Approve: true, Reason: "expense ok", At: wed})
+			err := e.Decide(ctx(), "g6", Decision{Actor: user("carol"), OnBehalfOf: &bob, Approve: true, Reason: "expense ok", At: wed()})
 			if err != nil {
 				t.Fatalf("Decide OBO: %v", err)
 			}
@@ -227,17 +227,17 @@ func TestGolden6Delegation(t *testing.T) {
 		del := NewDelegations(Delegation{
 			From:   user("bob"),
 			To:     user("carol"),
-			Window: Interval{Start: mon.Add(-9 * time.Hour), End: fri.Add(-9 * time.Hour)},
+			Window: Interval{Start: mon().Add(-9 * time.Hour), End: fri().Add(-9 * time.Hour)},
 			Series: []string{"expense"},
 		})
 		e, _ := newEngine(t, WithDelegations(del))
 		req := Request{ID: "g6b", Maker: user("alice"), Series: "expense", Chain: []Step{{Approvers: approvers("bob"), Rule: Unanimous()}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		bob := user("bob")
 		t.Run("When carol approves on behalf of bob on Saturday", func(t *testing.T) {
-			err := e.Decide(ctx(), "g6b", Decision{Actor: user("carol"), OnBehalfOf: &bob, Approve: true, Reason: "late", At: sat})
+			err := e.Decide(ctx(), "g6b", Decision{Actor: user("carol"), OnBehalfOf: &bob, Approve: true, Reason: "late", At: sat()})
 			t.Run("Then it errors: no delegation is in force", func(t *testing.T) {
 				if !errors.Is(err, ErrNoDelegation) {
 					t.Fatalf("err = %v, want ErrNoDelegation", err)
@@ -259,18 +259,16 @@ func TestGolden7IdempotentDecision(t *testing.T) {
 				{Approvers: approvers("finance"), Rule: Anyone()},
 			},
 		}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When two goroutines record bob's approve at the same instant", func(t *testing.T) {
 			var wg sync.WaitGroup
 			errs := make([]error, 2)
-			for i := 0; i < 2; i++ {
-				wg.Add(1)
-				go func(i int) {
-					defer wg.Done()
-					errs[i] = e.Decide(ctx(), "g7", Decision{Actor: user("bob"), Approve: true, Reason: "ok", At: mon})
-				}(i)
+			for i := range 2 {
+				wg.Go(func() {
+					errs[i] = e.Decide(ctx(), "g7", Decision{Actor: user("bob"), Approve: true, Reason: "ok", At: mon()})
+				})
 			}
 			wg.Wait()
 			t.Run("Then neither call errors", func(t *testing.T) {
@@ -315,11 +313,9 @@ func TestGolden7IdempotentDecision(t *testing.T) {
 		t.Run("When bob and carol approve concurrently", func(t *testing.T) {
 			var wg sync.WaitGroup
 			for _, id := range []string{"bob", "carol"} {
-				wg.Add(1)
-				go func(id string) {
-					defer wg.Done()
-					_ = e.Decide(ctx(), "g7b", Decision{Actor: user(id), Approve: true, Reason: "ok", At: mon})
-				}(id)
+				wg.Go(func() {
+					_ = e.Decide(ctx(), "g7b", Decision{Actor: user(id), Approve: true, Reason: "ok", At: mon()})
+				})
 			}
 			wg.Wait()
 			t.Run("Then both distinct approvals count and the step completes once", func(t *testing.T) {
@@ -351,7 +347,7 @@ func TestGolden8EscalationOnBreach(t *testing.T) {
 			Maker: user("alice"),
 			Chain: []Step{{Approvers: approvers("mgr"), Rule: Unanimous(), Escalation: esc}},
 		}
-		if err := e.Submit(ctx(), req, mon); err != nil { // Monday 09:00
+		if err := e.Submit(ctx(), req, mon()); err != nil { // Monday 09:00
 			t.Fatalf("Submit: %v", err)
 		}
 		nineWorkingHours := time.Date(2026, 1, 6, 10, 0, 0, 0, time.UTC) // Tuesday 10:00
@@ -402,19 +398,19 @@ func TestGolden9WithdrawMidFlight(t *testing.T) {
 				{Approvers: approvers("finance"), Rule: Unanimous()},
 			},
 		}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
-		mustApprove(t, e, "g9", "mgr", "ok", mon)
+		mustApprove(t, e, "g9", "mgr", "ok", mon())
 		t.Run("When the maker withdraws", func(t *testing.T) {
-			if err := e.Withdraw(ctx(), "g9", user("alice"), "changed mind", mon); err != nil {
+			if err := e.Withdraw(ctx(), "g9", user("alice"), "changed mind", mon()); err != nil {
 				t.Fatalf("Withdraw: %v", err)
 			}
 			t.Run("Then the request is Withdrawn", func(t *testing.T) {
 				mustState(t, e, "g9", Withdrawn)
 			})
 			t.Run("When finance later approves step B", func(t *testing.T) {
-				err := e.Decide(ctx(), "g9", Decision{Actor: user("finance"), Approve: true, Reason: "ok", At: tue})
+				err := e.Decide(ctx(), "g9", Decision{Actor: user("finance"), Approve: true, Reason: "ok", At: tue()})
 				t.Run("Then it errors: the request is not pending", func(t *testing.T) {
 					if !errors.Is(err, ErrNotPending) {
 						t.Fatalf("err = %v, want ErrNotPending", err)
@@ -434,11 +430,11 @@ func TestGolden10AuditCompleteness(t *testing.T) {
 			Maker: user("alice"),
 			Chain: []Step{{Approvers: approvers("mgr", "finance"), Rule: Unanimous()}},
 		}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
-		mustApprove(t, e, "g10", "mgr", "reviewed", mon)
-		mustApprove(t, e, "g10", "finance", "funded", tue)
+		mustApprove(t, e, "g10", "mgr", "reviewed", mon())
+		mustApprove(t, e, "g10", "finance", "funded", tue())
 		mustState(t, e, "g10", Approved)
 
 		tr := trail(t, e, "g10")
@@ -454,13 +450,13 @@ func TestGolden10AuditCompleteness(t *testing.T) {
 			}
 		})
 		t.Run("Then each entry carries the right actor, reason and timestamp", func(t *testing.T) {
-			if tr[0].Actor.ID != "alice" || !tr[0].At.Equal(mon) {
+			if tr[0].Actor.ID != "alice" || !tr[0].At.Equal(mon()) {
 				t.Fatalf("submit entry = %+v, want alice at Monday", tr[0])
 			}
-			if tr[1].Actor.ID != "mgr" || tr[1].Reason != "reviewed" || !tr[1].At.Equal(mon) {
+			if tr[1].Actor.ID != "mgr" || tr[1].Reason != "reviewed" || !tr[1].At.Equal(mon()) {
 				t.Fatalf("mgr entry = %+v", tr[1])
 			}
-			if tr[2].Actor.ID != "finance" || tr[2].Reason != "funded" || !tr[2].At.Equal(tue) {
+			if tr[2].Actor.ID != "finance" || tr[2].Reason != "funded" || !tr[2].At.Equal(tue()) {
 				t.Fatalf("finance entry = %+v", tr[2])
 			}
 			if tr[3].Type != EventApproved || tr[3].Actor.ID != "finance" {
@@ -468,7 +464,7 @@ func TestGolden10AuditCompleteness(t *testing.T) {
 			}
 		})
 		t.Run("Then no entry has been rewritten", func(t *testing.T) {
-			for i := 0; i < len(tr); i++ {
+			for i := range tr {
 				id := "g10#" + pad6(i)
 				hist, err := log.History(ctx(), "approval.event", id)
 				if err != nil {

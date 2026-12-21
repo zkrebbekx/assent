@@ -24,7 +24,7 @@ func TestAuditFailurePropagates(t *testing.T) {
 		t.Run("Then Submit surfaces the audit failure", func(t *testing.T) {
 			e := newFaultyEngine(t)
 			req := Request{ID: "af1", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone()}}}
-			if err := e.Submit(ctx(), req, mon); err == nil {
+			if err := e.Submit(ctx(), req, mon()); err == nil {
 				t.Fatal("Submit should fail when the audit write fails")
 			}
 		})
@@ -35,7 +35,7 @@ func TestAuditFailurePropagates(t *testing.T) {
 			if err := e.Restore(ctx(), s); err != nil {
 				t.Fatalf("Restore: %v", err)
 			}
-			if err := e.Decide(ctx(), "af2", Decision{Actor: user("a"), Approve: true, Reason: "ok", At: mon}); err == nil {
+			if err := e.Decide(ctx(), "af2", Decision{Actor: user("a"), Approve: true, Reason: "ok", At: mon()}); err == nil {
 				t.Fatal("Decide should fail when the audit write fails")
 			}
 		})
@@ -45,7 +45,7 @@ func TestAuditFailurePropagates(t *testing.T) {
 			if err := e.Restore(ctx(), s); err != nil {
 				t.Fatalf("Restore: %v", err)
 			}
-			if err := e.Decide(ctx(), "af3", Decision{Actor: user("a"), Approve: false, Reason: "no", At: mon}); err == nil {
+			if err := e.Decide(ctx(), "af3", Decision{Actor: user("a"), Approve: false, Reason: "no", At: mon()}); err == nil {
 				t.Fatal("Decide reject should fail when the audit write fails")
 			}
 		})
@@ -55,7 +55,7 @@ func TestAuditFailurePropagates(t *testing.T) {
 			if err := e.Restore(ctx(), s); err != nil {
 				t.Fatalf("Restore: %v", err)
 			}
-			if err := e.Withdraw(ctx(), "af4", user("alice"), "stop", mon); err == nil {
+			if err := e.Withdraw(ctx(), "af4", user("alice"), "stop", mon()); err == nil {
 				t.Fatal("Withdraw should fail when the audit write fails")
 			}
 		})
@@ -65,7 +65,7 @@ func TestAuditFailurePropagates(t *testing.T) {
 			if err := e.Restore(ctx(), s); err != nil {
 				t.Fatalf("Restore: %v", err)
 			}
-			if err := e.Reassign(ctx(), "af5", approver("a"), approver("b"), user("m"), "x", mon); err == nil {
+			if err := e.Reassign(ctx(), "af5", approver("a"), approver("b"), user("m"), "x", mon()); err == nil {
 				t.Fatal("Reassign should fail when the audit write fails")
 			}
 		})
@@ -75,8 +75,10 @@ func TestAuditFailurePropagates(t *testing.T) {
 func TestTrailMissingEvent(t *testing.T) {
 	t.Run("Given a restored snapshot claiming more events than the log holds", func(t *testing.T) {
 		e, _ := newEngine(t)
-		s := RequestSnapshot{ID: "tm", Maker: user("m"), State: Pending, Seq: 3,
-			Chain: []StepState{{Approvers: approvers("a"), Rule: Anyone()}}}
+		s := RequestSnapshot{
+			ID: "tm", Maker: user("m"), State: Pending, Seq: 3,
+			Chain: []StepState{{Approvers: approvers("a"), Rule: Anyone()}},
+		}
 		if err := e.Restore(ctx(), s); err != nil {
 			t.Fatalf("Restore: %v", err)
 		}

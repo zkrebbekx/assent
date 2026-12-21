@@ -64,7 +64,7 @@ func TestSubmitValidation(t *testing.T) {
 	}
 	for _, tc := range bad {
 		t.Run("Given "+tc.name, func(t *testing.T) {
-			err := e.Submit(ctx(), tc.req, mon)
+			err := e.Submit(ctx(), tc.req, mon())
 			t.Run("Then submit errors", func(t *testing.T) {
 				if !errors.Is(err, tc.want) {
 					t.Fatalf("err = %v, want %v", err, tc.want)
@@ -85,7 +85,7 @@ func TestSubmitValidation(t *testing.T) {
 			Approvers: []Assignment{{User: "a"}, {Group: "team"}}, Rule: Quorum(2),
 		}}}
 		t.Run("Then a quorum above the named users is allowed (the group is unbounded)", func(t *testing.T) {
-			if err := e.Submit(ctx(), req, mon); err != nil {
+			if err := e.Submit(ctx(), req, mon()); err != nil {
 				t.Fatalf("Submit: %v", err)
 			}
 		})
@@ -93,10 +93,10 @@ func TestSubmitValidation(t *testing.T) {
 
 	t.Run("Given a duplicate ID", func(t *testing.T) {
 		req := Request{ID: "dup", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone()}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit 1: %v", err)
 		}
-		if err := e.Submit(ctx(), req, mon); !errors.Is(err, ErrExists) {
+		if err := e.Submit(ctx(), req, mon()); !errors.Is(err, ErrExists) {
 			t.Fatalf("Submit 2 err = %v, want ErrExists", err)
 		}
 	})
@@ -107,7 +107,7 @@ func TestSubmitEscalationValidation(t *testing.T) {
 	t.Run("Given an escalation with an invalid schedule", func(t *testing.T) {
 		esc := &Escalation{Schedule: sundial.Schedule{}, Budget: time.Hour, Action: AutoApprove}
 		req := Request{ID: "be", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone(), Escalation: esc}}}
-		err := e.Submit(ctx(), req, mon)
+		err := e.Submit(ctx(), req, mon())
 		t.Run("Then submit errors, wrapping the sundial fault", func(t *testing.T) {
 			if !errors.Is(err, ErrBadEscalation) {
 				t.Fatalf("err = %v, want ErrBadEscalation", err)
@@ -120,14 +120,14 @@ func TestSubmitEscalationValidation(t *testing.T) {
 	t.Run("Given an escalate-up action with no fallback", func(t *testing.T) {
 		esc := &Escalation{Schedule: stdSchedule(), Budget: time.Hour, Action: EscalateUp}
 		req := Request{ID: "nf", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone(), Escalation: esc}}}
-		if err := e.Submit(ctx(), req, mon); !errors.Is(err, ErrBadEscalation) {
+		if err := e.Submit(ctx(), req, mon()); !errors.Is(err, ErrBadEscalation) {
 			t.Fatalf("err = %v, want ErrBadEscalation", err)
 		}
 	})
 	t.Run("Given an unknown escalation action", func(t *testing.T) {
 		esc := &Escalation{Schedule: stdSchedule(), Budget: time.Hour, Action: EscalationAction(9)}
 		req := Request{ID: "ua", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone(), Escalation: esc}}}
-		if err := e.Submit(ctx(), req, mon); !errors.Is(err, ErrBadEscalation) {
+		if err := e.Submit(ctx(), req, mon()); !errors.Is(err, ErrBadEscalation) {
 			t.Fatalf("err = %v, want ErrBadEscalation", err)
 		}
 	})
@@ -140,9 +140,9 @@ func TestDecideBadInput(t *testing.T) {
 		name string
 		d    Decision
 	}{
-		{"zero actor", Decision{Approve: true, At: mon}},
+		{"zero actor", Decision{Approve: true, At: mon()}},
 		{"zero time", Decision{Actor: user("a"), Approve: true}},
-		{"zero on-behalf-of", Decision{Actor: user("a"), OnBehalfOf: &Actor{}, Approve: true, At: mon}},
+		{"zero on-behalf-of", Decision{Actor: user("a"), OnBehalfOf: &Actor{}, Approve: true, At: mon()}},
 	}
 	for _, tc := range cases {
 		t.Run("Given a decision with a "+tc.name, func(t *testing.T) {
@@ -152,13 +152,13 @@ func TestDecideBadInput(t *testing.T) {
 		})
 	}
 	t.Run("Given a decision on a missing request", func(t *testing.T) {
-		err := e.Decide(ctx(), "missing", Decision{Actor: user("a"), Approve: true, At: mon})
+		err := e.Decide(ctx(), "missing", Decision{Actor: user("a"), Approve: true, At: mon()})
 		if !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
 	})
 	t.Run("Given a decision by a non-approver", func(t *testing.T) {
-		err := e.Decide(ctx(), "d1", Decision{Actor: user("stranger"), Approve: true, At: mon})
+		err := e.Decide(ctx(), "d1", Decision{Actor: user("stranger"), Approve: true, At: mon()})
 		if !errors.Is(err, ErrNotApprover) {
 			t.Fatalf("err = %v, want ErrNotApprover", err)
 		}
@@ -169,9 +169,9 @@ func TestDecideTerminalStates(t *testing.T) {
 	t.Run("Given an approved single-step request", func(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "t1", user("m"), Anyone(), "a", "b")
-		mustApprove(t, e, "t1", "a", "ok", mon)
+		mustApprove(t, e, "t1", "a", "ok", mon())
 		t.Run("When an in-chain approver adds a late approval", func(t *testing.T) {
-			err := e.Decide(ctx(), "t1", Decision{Actor: user("b"), Approve: true, At: mon})
+			err := e.Decide(ctx(), "t1", Decision{Actor: user("b"), Approve: true, At: mon()})
 			t.Run("Then it is a harmless no-op", func(t *testing.T) {
 				if err != nil {
 					t.Fatalf("err = %v, want nil", err)
@@ -179,7 +179,7 @@ func TestDecideTerminalStates(t *testing.T) {
 			})
 		})
 		t.Run("When an in-chain approver tries to reject", func(t *testing.T) {
-			err := e.Decide(ctx(), "t1", Decision{Actor: user("b"), Approve: false, At: mon})
+			err := e.Decide(ctx(), "t1", Decision{Actor: user("b"), Approve: false, At: mon()})
 			t.Run("Then it errors: not pending", func(t *testing.T) {
 				if !errors.Is(err, ErrNotPending) {
 					t.Fatalf("err = %v, want ErrNotPending", err)
@@ -187,7 +187,7 @@ func TestDecideTerminalStates(t *testing.T) {
 			})
 		})
 		t.Run("When a stranger approves the approved request", func(t *testing.T) {
-			err := e.Decide(ctx(), "t1", Decision{Actor: user("zzz"), Approve: true, At: mon})
+			err := e.Decide(ctx(), "t1", Decision{Actor: user("zzz"), Approve: true, At: mon()})
 			t.Run("Then it errors: not pending", func(t *testing.T) {
 				if !errors.Is(err, ErrNotPending) {
 					t.Fatalf("err = %v, want ErrNotPending", err)
@@ -198,11 +198,11 @@ func TestDecideTerminalStates(t *testing.T) {
 	t.Run("Given a rejected request", func(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "t2", user("m"), Anyone(), "a", "b")
-		if err := e.Decide(ctx(), "t2", Decision{Actor: user("a"), Approve: false, At: mon}); err != nil {
+		if err := e.Decide(ctx(), "t2", Decision{Actor: user("a"), Approve: false, At: mon()}); err != nil {
 			t.Fatalf("reject: %v", err)
 		}
 		t.Run("When another approver approves", func(t *testing.T) {
-			err := e.Decide(ctx(), "t2", Decision{Actor: user("b"), Approve: true, At: mon})
+			err := e.Decide(ctx(), "t2", Decision{Actor: user("b"), Approve: true, At: mon()})
 			t.Run("Then it errors: not pending", func(t *testing.T) {
 				if !errors.Is(err, ErrNotPending) {
 					t.Fatalf("err = %v, want ErrNotPending", err)
@@ -218,11 +218,11 @@ func TestDecideGroupClaim(t *testing.T) {
 		req := Request{ID: "grp", Maker: user("m"), Chain: []Step{{
 			Approvers: []Assignment{{Group: "finance"}}, Rule: Unanimous(),
 		}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When a claimed member of the group approves", func(t *testing.T) {
-			err := e.Decide(ctx(), "grp", Decision{Actor: user("dana"), Group: "finance", Approve: true, Reason: "ok", At: mon})
+			err := e.Decide(ctx(), "grp", Decision{Actor: user("dana"), Group: "finance", Approve: true, Reason: "ok", At: mon()})
 			if err != nil {
 				t.Fatalf("Decide: %v", err)
 			}
@@ -236,11 +236,11 @@ func TestDecideGroupClaim(t *testing.T) {
 		req := Request{ID: "grp2", Maker: user("m"), Chain: []Step{{
 			Approvers: []Assignment{{Group: "finance"}}, Rule: Anyone(),
 		}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("Then a claim for another group is not eligible", func(t *testing.T) {
-			err := e.Decide(ctx(), "grp2", Decision{Actor: user("dana"), Group: "ops", Approve: true, At: mon})
+			err := e.Decide(ctx(), "grp2", Decision{Actor: user("dana"), Group: "ops", Approve: true, At: mon()})
 			if !errors.Is(err, ErrNotApprover) {
 				t.Fatalf("err = %v, want ErrNotApprover", err)
 			}
@@ -255,19 +255,19 @@ func TestSeparationOfDuties(t *testing.T) {
 			{Approvers: approvers("x", "y"), Rule: Anyone()},
 			{Approvers: approvers("x", "z"), Rule: Anyone()},
 		}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When x approves step 0", func(t *testing.T) {
-			mustApprove(t, e, "sod", "x", "ok", mon)
+			mustApprove(t, e, "sod", "x", "ok", mon())
 			t.Run("Then x cannot also approve step 1", func(t *testing.T) {
-				err := e.Decide(ctx(), "sod", Decision{Actor: user("x"), Approve: true, At: mon})
+				err := e.Decide(ctx(), "sod", Decision{Actor: user("x"), Approve: true, At: mon()})
 				if !errors.Is(err, ErrSeparation) {
 					t.Fatalf("err = %v, want ErrSeparation", err)
 				}
 			})
 			t.Run("Then a different actor z can approve step 1", func(t *testing.T) {
-				mustApprove(t, e, "sod", "z", "ok", mon)
+				mustApprove(t, e, "sod", "z", "ok", mon())
 				mustState(t, e, "sod", Approved)
 			})
 		})
@@ -279,12 +279,12 @@ func TestWithdraw(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "w1", user("alice"), Anyone(), "a")
 		t.Run("Then a non-maker cannot withdraw", func(t *testing.T) {
-			if err := e.Withdraw(ctx(), "w1", user("bob"), "no", mon); !errors.Is(err, ErrNotMaker) {
+			if err := e.Withdraw(ctx(), "w1", user("bob"), "no", mon()); !errors.Is(err, ErrNotMaker) {
 				t.Fatalf("err = %v, want ErrNotMaker", err)
 			}
 		})
 		t.Run("Then bad arguments error", func(t *testing.T) {
-			if err := e.Withdraw(ctx(), "w1", Actor{}, "no", mon); !errors.Is(err, ErrBadDecision) {
+			if err := e.Withdraw(ctx(), "w1", Actor{}, "no", mon()); !errors.Is(err, ErrBadDecision) {
 				t.Fatalf("err = %v, want ErrBadDecision", err)
 			}
 			if err := e.Withdraw(ctx(), "w1", user("alice"), "no", time.Time{}); !errors.Is(err, ErrBadDecision) {
@@ -292,13 +292,13 @@ func TestWithdraw(t *testing.T) {
 			}
 		})
 		t.Run("Then the maker can withdraw", func(t *testing.T) {
-			if err := e.Withdraw(ctx(), "w1", user("alice"), "changed mind", mon); err != nil {
+			if err := e.Withdraw(ctx(), "w1", user("alice"), "changed mind", mon()); err != nil {
 				t.Fatalf("Withdraw: %v", err)
 			}
 			mustState(t, e, "w1", Withdrawn)
 		})
 		t.Run("Then withdrawing again errors: not pending", func(t *testing.T) {
-			if err := e.Withdraw(ctx(), "w1", user("alice"), "again", mon); !errors.Is(err, ErrNotPending) {
+			if err := e.Withdraw(ctx(), "w1", user("alice"), "again", mon()); !errors.Is(err, ErrNotPending) {
 				t.Fatalf("err = %v, want ErrNotPending", err)
 			}
 		})
@@ -310,12 +310,12 @@ func TestReassign(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "r1", user("m"), Anyone(), "a", "b")
 		t.Run("Then bad arguments error", func(t *testing.T) {
-			if err := e.Reassign(ctx(), "r1", approver("a"), Assignment{}, user("m"), "x", mon); !errors.Is(err, ErrBadDecision) {
+			if err := e.Reassign(ctx(), "r1", approver("a"), Assignment{}, user("m"), "x", mon()); !errors.Is(err, ErrBadDecision) {
 				t.Fatalf("err = %v, want ErrBadDecision", err)
 			}
 		})
 		t.Run("When a is reassigned to c", func(t *testing.T) {
-			if err := e.Reassign(ctx(), "r1", approver("a"), approver("c"), user("m"), "cover", mon); err != nil {
+			if err := e.Reassign(ctx(), "r1", approver("a"), approver("c"), user("m"), "cover", mon()); err != nil {
 				t.Fatalf("Reassign: %v", err)
 			}
 			t.Run("Then c replaces a on the step", func(t *testing.T) {
@@ -325,7 +325,7 @@ func TestReassign(t *testing.T) {
 				}
 			})
 			t.Run("Then c can now approve", func(t *testing.T) {
-				mustApprove(t, e, "r1", "c", "ok", mon)
+				mustApprove(t, e, "r1", "c", "ok", mon())
 				mustState(t, e, "r1", Approved)
 			})
 		})
@@ -334,7 +334,7 @@ func TestReassign(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "r2", user("m"), Anyone(), "a")
 		t.Run("When reassigning from an unknown approver", func(t *testing.T) {
-			if err := e.Reassign(ctx(), "r2", approver("ghost"), approver("d"), user("m"), "add", mon); err != nil {
+			if err := e.Reassign(ctx(), "r2", approver("ghost"), approver("d"), user("m"), "add", mon()); err != nil {
 				t.Fatalf("Reassign: %v", err)
 			}
 			t.Run("Then the target is appended", func(t *testing.T) {
@@ -348,9 +348,9 @@ func TestReassign(t *testing.T) {
 	t.Run("Given a terminal request", func(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "r3", user("m"), Anyone(), "a")
-		mustApprove(t, e, "r3", "a", "ok", mon)
+		mustApprove(t, e, "r3", "a", "ok", mon())
 		t.Run("Then reassignment errors: not pending", func(t *testing.T) {
-			if err := e.Reassign(ctx(), "r3", approver("a"), approver("b"), user("m"), "x", mon); !errors.Is(err, ErrNotPending) {
+			if err := e.Reassign(ctx(), "r3", approver("a"), approver("b"), user("m"), "x", mon()); !errors.Is(err, ErrNotPending) {
 				t.Fatalf("err = %v, want ErrNotPending", err)
 			}
 		})
@@ -362,7 +362,7 @@ func TestTickEdges(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "tk1", user("m"), Anyone(), "a")
 		t.Run("Then ticking is a no-op", func(t *testing.T) {
-			if err := e.Tick(ctx(), "tk1", mon); err != nil {
+			if err := e.Tick(ctx(), "tk1", mon()); err != nil {
 				t.Fatalf("Tick: %v", err)
 			}
 			if snap(t, e, "tk1").Seq != 1 { // only the submit event
@@ -373,9 +373,9 @@ func TestTickEdges(t *testing.T) {
 	t.Run("Given a terminal request", func(t *testing.T) {
 		e, _ := newEngine(t)
 		mustSubmit(t, e, "tk2", user("m"), Anyone(), "a")
-		mustApprove(t, e, "tk2", "a", "ok", mon)
+		mustApprove(t, e, "tk2", "a", "ok", mon())
 		t.Run("Then ticking is a no-op", func(t *testing.T) {
-			if err := e.Tick(ctx(), "tk2", tue); err != nil {
+			if err := e.Tick(ctx(), "tk2", tue()); err != nil {
 				t.Fatalf("Tick: %v", err)
 			}
 		})
@@ -389,7 +389,7 @@ func TestTickEdges(t *testing.T) {
 	})
 	t.Run("Given a missing request", func(t *testing.T) {
 		e, _ := newEngine(t)
-		if err := e.Tick(ctx(), "nope", mon); !errors.Is(err, ErrNotFound) {
+		if err := e.Tick(ctx(), "nope", mon()); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
 	})
@@ -397,11 +397,11 @@ func TestTickEdges(t *testing.T) {
 		e, _ := newEngine(t)
 		esc := &Escalation{Schedule: stdSchedule(), Budget: 8 * time.Hour, Levels: []sundial.Level{{Name: "warn", At: 4 * time.Hour}}, Action: EscalateUp, Fallback: approver("boss")}
 		req := Request{ID: "tk4", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone(), Escalation: esc}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("Then an early tick records nothing", func(t *testing.T) {
-			if err := e.Tick(ctx(), "tk4", mon.Add(time.Hour)); err != nil { // Monday 10:00, 1 working hour
+			if err := e.Tick(ctx(), "tk4", mon().Add(time.Hour)); err != nil { // Monday 10:00, 1 working hour
 				t.Fatalf("Tick: %v", err)
 			}
 			if countType(trail(t, e, "tk4"), EventWarned) != 0 {
@@ -417,7 +417,7 @@ func TestEscalationReassignAndAutoApprove(t *testing.T) {
 		e, _ := newEngine(t)
 		esc := &Escalation{Schedule: stdSchedule(), Budget: 8 * time.Hour, Action: Reassign, Fallback: approver("oncall")}
 		req := Request{ID: "es1", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone(), Escalation: esc}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When ticked past the breach", func(t *testing.T) {
@@ -436,7 +436,7 @@ func TestEscalationReassignAndAutoApprove(t *testing.T) {
 		e, _ := newEngine(t)
 		esc := &Escalation{Schedule: stdSchedule(), Budget: 8 * time.Hour, Action: AutoApprove}
 		req := Request{ID: "es2", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Unanimous(), Escalation: esc}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When ticked past the breach", func(t *testing.T) {
@@ -459,7 +459,7 @@ func TestEscalationReassignAndAutoApprove(t *testing.T) {
 			{Approvers: approvers("a"), Rule: Unanimous(), Escalation: esc},
 			{Approvers: approvers("b"), Rule: Unanimous()},
 		}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When ticked past the breach", func(t *testing.T) {
@@ -478,7 +478,7 @@ func TestEscalationReassignAndAutoApprove(t *testing.T) {
 		e, _ := newEngine(t, WithSystemActor(user("sla-bot")))
 		esc := &Escalation{Schedule: stdSchedule(), Budget: 8 * time.Hour, Action: EscalateUp, Fallback: approver("boss")}
 		req := Request{ID: "es4", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone(), Escalation: esc}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		if err := e.Tick(ctx(), "es4", breach); err != nil {
@@ -512,13 +512,13 @@ func TestContextCancellation(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	t.Run("Given a cancelled context", func(t *testing.T) {
-		if err := e.Decide(cancelled, "cc", Decision{Actor: user("a"), Approve: true, At: mon}); !errors.Is(err, context.Canceled) {
+		if err := e.Decide(cancelled, "cc", Decision{Actor: user("a"), Approve: true, At: mon()}); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Decide err = %v, want context.Canceled", err)
 		}
 		if _, err := e.State(cancelled, "cc"); !errors.Is(err, context.Canceled) {
 			t.Fatalf("State err = %v, want context.Canceled", err)
 		}
-		if err := e.Submit(cancelled, Request{ID: "cc2", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone()}}}, mon); !errors.Is(err, context.Canceled) {
+		if err := e.Submit(cancelled, Request{ID: "cc2", Maker: user("m"), Chain: []Step{{Approvers: approvers("a"), Rule: Anyone()}}}, mon()); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Submit err = %v, want context.Canceled", err)
 		}
 	})
