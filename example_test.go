@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/zkrebbekx/assent"
 	"github.com/zkrebbekx/chronicle"
 	"github.com/zkrebbekx/sundial"
+
+	"github.com/zkrebbekx/assent"
 )
 
 // Example runs a request through a single unanimous step and prints its ordered
@@ -32,7 +33,8 @@ func Example() {
 	state, _ := eng.State(ctx, "exp-42")
 	fmt.Println("state:", state)
 	trail, _ := eng.Trail(ctx, "exp-42")
-	for _, en := range trail {
+	for i := range trail {
+		en := &trail[i]
 		fmt.Printf("%s by %s\n", en.Type, en.Actor.ID)
 	}
 	// Output:
@@ -69,7 +71,8 @@ func Example_delegation() {
 	state, _ := eng.State(ctx, "exp-99")
 	fmt.Println("state:", state)
 	trail, _ := eng.Trail(ctx, "exp-99")
-	for _, en := range trail {
+	for i := range trail {
+		en := &trail[i]
 		if en.Type == assent.EventDecision {
 			fmt.Printf("decision by %s on behalf of %s\n", en.Actor.ID, en.Authority.ID)
 		}

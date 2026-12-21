@@ -13,10 +13,10 @@ import (
 type Actor struct {
 	// ID identifies the actor within the caller's system. It is required on
 	// every request, decision and delegation.
-	ID string
+	ID string `json:"ID"`
 	// Name is an optional human-readable label, retained so a rendering of the
 	// trail is legible without a join against the caller's user table.
-	Name string
+	Name string `json:"Name"`
 }
 
 // IsZero reports whether the actor carries no identity.
@@ -28,9 +28,9 @@ func (a Actor) IsZero() bool { return a.ID == "" }
 // not itself resolve group membership (see the package doc).
 type Assignment struct {
 	// User is a named user. Set this or Group, not both.
-	User string
+	User string `json:"User"`
 	// Group is a candidate group. Any actor the caller routes may claim it.
-	Group string
+	Group string `json:"Group"`
 }
 
 // IsZero reports whether the assignment names neither a user nor a group.
@@ -66,10 +66,10 @@ func (k RuleKind) String() string {
 // after delegation resolution. Build one with [Anyone], [Quorum] or [Unanimous].
 type Rule struct {
 	// Kind selects the completion rule.
-	Kind RuleKind
+	Kind RuleKind `json:"Kind"`
 	// N is the number of distinct approvals a [KindQuorum] rule requires. It is
 	// unused for the other kinds.
-	N int
+	N int `json:"N"`
 }
 
 // Anyone returns a rule that completes a step on the first approval.
@@ -116,17 +116,17 @@ func (a EscalationAction) String() string {
 // write-once firing; assent owns the action and records it on the trail.
 type Escalation struct {
 	// Schedule is the business calendar the SLA clock advances on.
-	Schedule sundial.Schedule
+	Schedule sundial.Schedule `json:"Schedule"`
 	// Budget is the working time the step is allowed before it breaches.
-	Budget time.Duration
+	Budget time.Duration `json:"Budget"`
 	// Levels are optional warn thresholds below the budget, strictly ascending
 	// by At. Each fires once and is recorded on the trail.
-	Levels []sundial.Level
+	Levels []sundial.Level `json:"Levels"`
 	// Action is applied once, when the budget breaches.
-	Action EscalationAction
+	Action EscalationAction `json:"Action"`
 	// Fallback is the approver added ([EscalateUp]) or moved to ([Reassign]) on
 	// breach. It is unused for [AutoApprove].
-	Fallback Assignment
+	Fallback Assignment `json:"Fallback"`
 }
 
 // Step is one stage of an approval chain. Its approvers act at the same time and

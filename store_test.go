@@ -6,6 +6,11 @@ import (
 	"testing"
 )
 
+// Errors that this file's tests inject.
+var (
+	errAbort = errors.New("abort")
+)
+
 func TestMemStore(t *testing.T) {
 	base := RequestSnapshot{
 		ID: "s1", Maker: user("m"), State: Pending,
@@ -56,7 +61,7 @@ func TestMemStore(t *testing.T) {
 			})
 		})
 		t.Run("When an update returns an error", func(t *testing.T) {
-			sentinel := errors.New("abort")
+			sentinel := errAbort
 			err := s.Update(ctx(), "s1", func(r RequestSnapshot) (RequestSnapshot, error) {
 				r.State = Approved
 				return r, sentinel

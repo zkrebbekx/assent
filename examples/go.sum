@@ -6,9 +6,9 @@ github.com/smarty/assertions v1.15.0 h1:cR//PqUBUiQRakZWqBiFFQ9wb8emQGDb0HeGdqGB
 github.com/smarty/assertions v1.15.0/go.mod h1:yABtdzeQs6l1brC900WlRNwj6ZR55d7B+E8C6HtKdec=
 github.com/smartystreets/goconvey v1.8.1 h1:qGjIddxOk4grTu9JPOU31tVfq3cNdBlNa5sSznIX1xY=
 github.com/smartystreets/goconvey v1.8.1/go.mod h1:+/u4qLyY6x1jReYOp7GOM2FSt8aP9CzCZL03bI28W60=
-github.com/zkrebbekx/chronicle v0.2.0 h1:LEDT4Ouhn4H0CHeerhj5QZXdq4n/gkmKIAYHhmL09Fk=
-github.com/zkrebbekx/chronicle v0.2.0/go.mod h1:ZKugz1WNAJWuH7Sys9G47lHjFUxwdLBt2dQ0g+A8HnQ=
-github.com/zkrebbekx/fsmx v0.2.0 h1:hGcCmI07rC37Lhsl9vVv8G4UcnbXueynqxz7P7utuHY=
-github.com/zkrebbekx/fsmx v0.2.0/go.mod h1:U8puD+v2jUtCRfhMp7C7y6JyAnw0WKJ10uOMUfjB0Qg=
-github.com/zkrebbekx/sundial v0.1.0 h1:6F7z0CjUyVHjPbC3ZyrUYOEIbOg1zQz4YbPnASR5naI=
-github.com/zkrebbekx/sundial v0.1.0/go.mod h1:dSFS4auZr3P21sK4UYMTTMMyOCpR7P/kwFl8SXJVBWU=
+github.com/zkrebbekx/chronicle v0.3.0 h1:ZTjacqn1m6wPRigTkhZJY/k7f8gHWOntTg5mheov6XI=
+github.com/zkrebbekx/chronicle v0.3.0/go.mod h1:PlmNufeFIzrOKnfk8uwnKZNjEBO5nh4hhQvIM+ct7d8=
+github.com/zkrebbekx/fsmx v0.3.0 h1:7mirr9zEd9AAnf+fQCv6S9GTwhLklsDF0FdnBHoDhyY=
+github.com/zkrebbekx/fsmx v0.3.0/go.mod h1:ZU1SXX6BNIRb710Cu8OwxZUXbTAJnTUJoVKJCFZZnQI=
+github.com/zkrebbekx/sundial v0.2.0 h1:3OK9/m36y9nozjuCVz9U5zV+po6JOOtR3ChvqToPqD0=
+github.com/zkrebbekx/sundial v0.2.0/go.mod h1:4BIqov0h/yCBCWEdEIbEG4Mrddx7Xrq44UJln4iyhrg=

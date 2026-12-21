@@ -29,7 +29,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 			{Approvers: approvers("mgr"), Rule: Anyone(), Escalation: esc},
 			{Approvers: approvers("finance"), Rule: Unanimous()},
 		}}
-		if err := e1.Submit(ctx(), req, mon); err != nil {
+		if err := e1.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		if err := e1.Tick(ctx(), "snap", warnAt); err != nil {
@@ -46,7 +46,8 @@ func TestSnapshotRoundTrip(t *testing.T) {
 				t.Fatalf("Marshal: %v", err)
 			}
 			var restored RequestSnapshot
-			if err := json.Unmarshal(blob, &restored); err != nil {
+			err = json.Unmarshal(blob, &restored)
+			if err != nil {
 				t.Fatalf("Unmarshal: %v", err)
 			}
 			t.Run("Then the running SLA timer survives serialization", func(t *testing.T) {

@@ -44,16 +44,16 @@ func TestUnanimousWithGroup(t *testing.T) {
 		req := Request{ID: "ug", Maker: user("m"), Chain: []Step{{
 			Approvers: []Assignment{{User: "mgr"}, {Group: "audit"}}, Rule: Unanimous(),
 		}}}
-		if err := e.Submit(ctx(), req, mon); err != nil {
+		if err := e.Submit(ctx(), req, mon()); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
 		t.Run("When only the named user approves", func(t *testing.T) {
-			mustApprove(t, e, "ug", "mgr", "ok", mon)
+			mustApprove(t, e, "ug", "mgr", "ok", mon())
 			t.Run("Then the group slot is still unsatisfied", func(t *testing.T) {
 				mustState(t, e, "ug", Pending)
 			})
 			t.Run("When a member claims the group", func(t *testing.T) {
-				if err := e.Decide(ctx(), "ug", Decision{Actor: user("gina"), Group: "audit", Approve: true, Reason: "ok", At: mon}); err != nil {
+				if err := e.Decide(ctx(), "ug", Decision{Actor: user("gina"), Group: "audit", Approve: true, Reason: "ok", At: mon()}); err != nil {
 					t.Fatalf("Decide group: %v", err)
 				}
 				t.Run("Then unanimity is met and the request is Approved", func(t *testing.T) {
@@ -81,7 +81,7 @@ func TestEnterStepBadEscalationOnRestore(t *testing.T) {
 			t.Fatalf("Restore: %v", err)
 		}
 		t.Run("When approving step 0 tries to advance into the bad step", func(t *testing.T) {
-			err := e.Decide(ctx(), "corrupt", Decision{Actor: user("a"), Approve: true, Reason: "ok", At: mon})
+			err := e.Decide(ctx(), "corrupt", Decision{Actor: user("a"), Approve: true, Reason: "ok", At: mon()})
 			t.Run("Then it errors: the escalation cannot start", func(t *testing.T) {
 				if !errors.Is(err, ErrBadEscalation) {
 					t.Fatalf("err = %v, want ErrBadEscalation", err)

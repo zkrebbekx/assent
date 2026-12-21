@@ -28,13 +28,15 @@ func ctx() context.Context { return context.Background() }
 func newBenchLog() *chronicle.Log { return chronicle.NewLog(chronicle.NewMemStore()) }
 
 // A fixed base week: 2026-01-05 is a Monday, 2026-01-09 a Friday.
-var (
-	mon = time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
-	tue = time.Date(2026, 1, 6, 9, 0, 0, 0, time.UTC)
-	wed = time.Date(2026, 1, 7, 12, 0, 0, 0, time.UTC)
-	fri = time.Date(2026, 1, 9, 9, 0, 0, 0, time.UTC)
-	sat = time.Date(2026, 1, 10, 9, 0, 0, 0, time.UTC)
-)
+func mon() time.Time { return time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC) }
+
+func tue() time.Time { return time.Date(2026, 1, 6, 9, 0, 0, 0, time.UTC) }
+
+func wed() time.Time { return time.Date(2026, 1, 7, 12, 0, 0, 0, time.UTC) }
+
+func fri() time.Time { return time.Date(2026, 1, 9, 9, 0, 0, 0, time.UTC) }
+
+func sat() time.Time { return time.Date(2026, 1, 10, 9, 0, 0, 0, time.UTC) }
 
 // user builds an actor from an ID.
 func user(id string) Actor { return Actor{ID: id} }
@@ -79,7 +81,7 @@ func mustSubmit(t *testing.T, e *Engine, reqID string, maker Actor, rule Rule, i
 		Maker: maker,
 		Chain: []Step{{Approvers: approvers(ids...), Rule: rule}},
 	}
-	if err := e.Submit(ctx(), req, mon); err != nil {
+	if err := e.Submit(ctx(), req, mon()); err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
 }
@@ -115,7 +117,8 @@ func trail(t *testing.T, e *Engine, reqID string) []AuditEntry {
 // countType counts trail entries of a given event type.
 func countType(tr []AuditEntry, typ string) int {
 	n := 0
-	for _, en := range tr {
+	for i := range tr {
+		en := &tr[i]
 		if en.Type == typ {
 			n++
 		}

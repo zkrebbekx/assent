@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 )
@@ -26,19 +27,34 @@ func step(name string, rule ruleDTO, esc *escalationDTO, approvers ...assignment
 	return stepDTO{Name: name, Approvers: approvers, Rule: rule, Escalation: esc}
 }
 
-func user(id string) assignmentDTO  { return assignmentDTO{User: id} }
-func group(id string) assignmentDTO { return assignmentDTO{Group: id} }
+func user(id string) assignmentDTO { return assignmentDTO{User: id} }
 
-var (
-	anyone    = ruleDTO{Kind: "anyone"}
-	unanimous = ruleDTO{Kind: "unanimous"}
-)
+func anyone() ruleDTO    { return ruleDTO{Kind: "anyone"} }
+func unanimous() ruleDTO { return ruleDTO{Kind: "unanimous"} }
+
+// seriesExpense is the series of the expense scenarios.
+const seriesExpense = "expense"
+
+// alice is the maker of the expense scenarios.
+func alice() actorDTO { return actorDTO{ID: "alice", Name: "Alice (maker)"} }
 
 func quorum(n int) ruleDTO { return ruleDTO{Kind: "quorum", N: n} }
 
-// scenarios are the loadable stories, keyed by name.
-var scenarios = map[string]*scenario{
-	"expense": {
+// scenarios returns the loadable stories in presentation order: the two
+// simplest drives first, then the three that showcase one composed sibling
+// each.
+func scenarios() []scenario {
+	return []scenario{
+		expenseScenario(),
+		boardVoteScenario(),
+		fourEyesScenario(),
+		delegationScenario(),
+		slaBreachScenario(),
+	}
+}
+
+func expenseScenario() scenario {
+	return scenario{
 		Name:  "expense",
 		Title: "Expense: manager → finance",
 		Blurb: "A two-desk sequential chain. Approve as the manager, watch it advance, then approve as finance to close it.",
@@ -47,17 +63,19 @@ var scenarios = map[string]*scenario{
 			"Approve as mgr — the chain advances to finance and stays Pending — then approve as finance to reach Approved. " +
 			"The badge is the real fsmx lifecycle machine.",
 		Spec: sessionSpec{
-			Maker:   actorDTO{ID: "alice", Name: "Alice (maker)"},
-			Series:  "expense",
+			Maker:   alice(),
+			Series:  seriesExpense,
 			Subject: "expense #4021 — $4,000",
 			Steps: []stepDTO{
-				step("Manager review", anyone, nil, user("mgr")),
-				step("Finance sign-off", anyone, nil, user("finance")),
+				step("Manager review", anyone(), nil, user("mgr")),
+				step("Finance sign-off", anyone(), nil, user("finance")),
 			},
 		},
-	},
+	}
+}
 
-	"board-vote": {
+func boardVoteScenario() scenario {
+	return scenario{
 		Name:  "board-vote",
 		Title: "Board vote: 3-of-5 quorum",
 		Blurb: "One step, five directors, a quorum of three. Watch the counter fill 1/3 → 2/3 → 3/3 and approve.",
@@ -74,9 +92,11 @@ var scenarios = map[string]*scenario{
 					user("dir-aldo"), user("dir-bea"), user("dir-cyd"), user("dir-dot"), user("dir-eve")),
 			},
 		},
-	},
+	}
+}
 
-	"four-eyes": {
+func fourEyesScenario() scenario {
+	return scenario{
 		Name:  "four-eyes",
 		Title: "Four-eyes blocked",
 		Blurb: "The maker cannot approve their own request — not directly, and not by borrowing an approver's authority.",
@@ -85,19 +105,21 @@ var scenarios = map[string]*scenario{
 			"blocked with ErrMakerChecker. There is a delegation granting alice bob's authority; try approving as " +
 			"alice on behalf of bob — still blocked. Four-eyes bars the physical person, not just the counted authority.",
 		Spec: sessionSpec{
-			Maker:   actorDTO{ID: "alice", Name: "Alice (maker)"},
-			Series:  "expense",
+			Maker:   alice(),
+			Series:  seriesExpense,
 			Subject: "expense #7788 — $12,500",
 			Steps: []stepDTO{
-				step("Approval", unanimous, nil, user("bob")),
+				step("Approval", unanimous(), nil, user("bob")),
 			},
 			Delegations: []delegationDTO{
-				{From: actorDTO{ID: "bob", Name: "Bob"}, To: actorDTO{ID: "alice", Name: "Alice"}, Series: []string{"expense"}},
+				{From: actorDTO{ID: "bob", Name: "Bob"}, To: actorDTO{ID: "alice", Name: "Alice"}, Series: []string{seriesExpense}},
 			},
 		},
-	},
+	}
+}
 
-	"delegation": {
+func delegationScenario() scenario {
+	return scenario{
 		Name:  "delegation",
 		Title: "Delegation while on vacation",
 		Blurb: "Bob is away and has delegated to Carol for the week. Carol approves as Bob — the trail keeps both.",
@@ -106,25 +128,27 @@ var scenarios = map[string]*scenario{
 			"carol inside the window — it counts under bob, and the trail records \"carol, as bob\". Then try a decision " +
 			"timed outside the window — rejected with ErrNoDelegation. The window is half-open [Mon, Fri).",
 		Spec: sessionSpec{
-			Maker:   actorDTO{ID: "alice", Name: "Alice (maker)"},
-			Series:  "expense",
+			Maker:   alice(),
+			Series:  seriesExpense,
 			Subject: "expense #5150 — $2,300",
 			Steps: []stepDTO{
-				step("Bob's approval", unanimous, nil, user("bob")),
+				step("Bob's approval", unanimous(), nil, user("bob")),
 			},
 			Delegations: []delegationDTO{
 				{
 					From:   actorDTO{ID: "bob", Name: "Bob"},
 					To:     actorDTO{ID: "carol", Name: "Carol"},
-					Series: []string{"expense"},
+					Series: []string{seriesExpense},
 					Start:  "2026-01-05T00:00:00Z",
 					End:    "2026-01-09T00:00:00Z",
 				},
 			},
 		},
-	},
+	}
+}
 
-	"sla-breach": {
+func slaBreachScenario() scenario {
+	return scenario{
 		Name:  "sla-breach",
 		Title: "SLA breach escalates",
 		Blurb: "Nobody acts. Tick the clock nine working hours: a warn fires at four, the budget breaches at eight, and a director is added.",
@@ -134,11 +158,11 @@ var scenarios = map[string]*scenario{
 			"fallback approver (EscalateUp). Tick again — nothing more happens; the escalation is write-once. The " +
 			"director can then approve to unblock the step.",
 		Spec: sessionSpec{
-			Maker:   actorDTO{ID: "alice", Name: "Alice (maker)"},
-			Series:  "expense",
+			Maker:   alice(),
+			Series:  seriesExpense,
 			Subject: "expense #9001 — $850",
 			Steps: []stepDTO{
-				step("Manager review", anyone, &escalationDTO{
+				step("Manager review", anyone(), &escalationDTO{
 					BudgetHours: 8,
 					Levels:      []levelDTO{{Name: "warn", AtHours: 4}},
 					Action:      "escalate_up",
@@ -146,20 +170,25 @@ var scenarios = map[string]*scenario{
 				}, user("mgr")),
 			},
 		},
-	},
+	}
 }
 
-// order fixes the presentation order in the UI: the two simplest drives first,
-// then the three that showcase one composed sibling each.
-var scenarioOrder = []string{"expense", "board-vote", "four-eyes", "delegation", "sla-breach"}
+// findScenario returns the scenario named name.
+func findScenario(name string) (scenario, bool) {
+	all := scenarios()
+	for i := range all {
+		if all[i].Name == name {
+			return all[i], true
+		}
+	}
+	return scenario{}, false
+}
 
 func scenarioList() []map[string]any {
-	out := make([]map[string]any, 0, len(scenarioOrder))
-	for _, name := range scenarioOrder {
-		sc, ok := scenarios[name]
-		if !ok {
-			continue
-		}
+	all := scenarios()
+	out := make([]map[string]any, 0, len(all))
+	for i := range all {
+		sc := &all[i]
 		out = append(out, map[string]any{
 			"name":  sc.Name,
 			"title": sc.Title,
@@ -172,9 +201,9 @@ func scenarioList() []map[string]any {
 
 // handleLoadScenario returns a scenario's full story by name. The name may arrive
 // as a bare string or as {"name": ...}.
-func handleLoadScenario(in []byte) (any, error) {
+func handleLoadScenario(_ context.Context, in []byte) (any, error) {
 	name := scenarioName(in)
-	sc, ok := scenarios[name]
+	sc, ok := findScenario(name)
 	if !ok {
 		return nil, badArg("unknown_scenario", fmt.Sprintf("unknown scenario %q", name))
 	}

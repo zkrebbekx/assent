@@ -33,6 +33,13 @@ const (
 	EventReassigned = "reassigned"
 )
 
+// Keys of an audit event's Extra detail.
+const (
+	extraAction   = "action"
+	extraFallback = "fallback"
+	extraLevel    = "level"
+)
+
 // auditPayload is the assent-specific part of an event, stored as the chronicle
 // record's data. The actor, reason and timestamp are the record's own fields and
 // are not duplicated here.

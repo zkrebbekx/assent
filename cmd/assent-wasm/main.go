@@ -40,24 +40,25 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/zkrebbekx/assent"
 	"github.com/zkrebbekx/sundial"
+
+	"github.com/zkrebbekx/assent"
 )
 
-// ctx is the background context every engine call runs under. The engine owns no
-// clock and no goroutine, so a plain background context is enough.
-var ctx = context.Background()
-
 func main() {
+	// The engine owns no clock and no goroutine, so a plain background context
+	// is enough for every call.
+	ctx := context.Background()
+	b := &bridge{sessions: map[string]*session{}}
 	obj := map[string]any{}
-	register(obj, "newSession", handleNewSession)
-	register(obj, "decide", handleDecide)
-	register(obj, "withdraw", handleWithdraw)
-	register(obj, "reassign", handleReassign)
-	register(obj, "tick", handleTick)
-	register(obj, "addDelegation", handleAddDelegation)
-	register(obj, "state", handleState)
-	register(obj, "loadScenario", handleLoadScenario)
+	register(ctx, obj, "newSession", b.handleNewSession)
+	register(ctx, obj, "decide", b.handleDecide)
+	register(ctx, obj, "withdraw", b.handleWithdraw)
+	register(ctx, obj, "reassign", b.handleReassign)
+	register(ctx, obj, "tick", b.handleTick)
+	register(ctx, obj, "addDelegation", b.handleAddDelegation)
+	register(ctx, obj, "state", b.handleState)
+	register(ctx, obj, "loadScenario", handleLoadScenario)
 	obj["scenarios"] = toJS(scenarioList())
 
 	js.Global().Set("assent", js.ValueOf(obj))
@@ -73,14 +74,14 @@ func main() {
 // register wraps a handler so every call recovers from a panic into a returned
 // {error} object rather than tearing down the wasm instance, and marshals the
 // result to a real JS object the page can read without parsing.
-func register(obj map[string]any, name string, fn func([]byte) (any, error)) {
+func register(ctx context.Context, obj map[string]any, name string, fn func(context.Context, []byte) (any, error)) {
 	obj[name] = js.FuncOf(func(_ js.Value, args []js.Value) (result any) {
 		defer func() {
 			if r := recover(); r != nil {
-				result = toJS(map[string]any{"error": fmt.Sprintf("panic: %v", r), "code": "panic"})
+				result = toJS(errorBody{Error: fmt.Sprintf("panic: %v", r), Code: "panic"})
 			}
 		}()
-		out, err := fn(input(args))
+		out, err := fn(ctx, input(args))
 		if err != nil {
 			return toJS(errObj(err))
 		}
@@ -96,14 +97,14 @@ func input(args []js.Value) []byte {
 		return []byte("{}")
 	}
 	a := args[0]
-	switch a.Type() {
-	case js.TypeString:
+	t := a.Type()
+	if t == js.TypeString {
 		return []byte(a.String())
-	case js.TypeUndefined, js.TypeNull:
-		return []byte("{}")
-	default:
-		return []byte(js.Global().Get("JSON").Call("stringify", a).String())
 	}
+	if t == js.TypeUndefined || t == js.TypeNull {
+		return []byte("{}")
+	}
+	return []byte(js.Global().Get("JSON").Call("stringify", a).String())
 }
 
 // toJS marshals a Go value and parses it back into a native JS object so the page
@@ -111,35 +112,43 @@ func input(args []js.Value) []byte {
 func toJS(v any) js.Value {
 	b, err := json.Marshal(v)
 	if err != nil {
-		b, _ = json.Marshal(map[string]any{"error": err.Error(), "code": "marshal"})
+		return js.ValueOf(map[string]any{"code": "marshal", "error": err.Error()})
 	}
 	return js.Global().Get("JSON").Call("parse", string(b))
 }
 
 // --- error contract ---------------------------------------------------------
 
-// errObj renders an error as the page's {error, code} shape.
-func errObj(err error) map[string]any {
-	return map[string]any{"error": err.Error(), "code": errCode(err)}
+// errorBody is the page's {error, code} shape.
+type errorBody struct {
+	Code  string `json:"code"`
+	Error string `json:"error"`
 }
 
-// argErr is a bridge-minted validation error (an unknown session, a bad enum)
+// errObj renders an error as the page's {error, code} shape.
+func errObj(err error) errorBody {
+	return errorBody{Error: err.Error(), Code: errCode(err)}
+}
+
+// argErroror is a bridge-minted validation error (an unknown session, a bad enum)
 // distinct from a library sentinel. It carries a stable code.
-type argErr struct {
+type argError struct {
 	code string
 	msg  string
 }
 
-func (e *argErr) Error() string { return e.msg }
+func (e *argError) Error() string { return e.msg }
 
-func badArg(code, msg string) error { return &argErr{code: code, msg: msg} }
+// codeInvalid is the code of a malformed argument.
+const codeInvalid = "invalid_argument"
 
-// errCode maps an error to a stable string code: a bridge argErr keeps its own
+func badArg(code, msg string) error { return &argError{code: code, msg: msg} }
+
+// errCode maps an error to a stable string code: a bridge argError keeps its own
 // code, and every assent sentinel is mirrored onto its name. The page keys its
 // teaching messages off these codes. An unrecognised error is "error".
 func errCode(err error) string {
-	var a *argErr
-	if errors.As(err, &a) {
+	if a, ok := errors.AsType[*argError](err); ok {
 		return a.code
 	}
 	switch {
@@ -184,10 +193,10 @@ func errCode(err error) string {
 
 // --- session state ----------------------------------------------------------
 
-// sessionBase is the fixed instant every session's chain is submitted at: a
-// Monday 09:00 in UTC, so the business schedule below opens on it and the SLA
-// clock and delegation windows read cleanly against it.
-var sessionBase = time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
+// sessionBase returns the fixed instant every session's chain is submitted at:
+// a Monday 09:00 in UTC, so the business schedule below opens on it and the
+// SLA clock and delegation windows read cleanly against it.
+func sessionBase() time.Time { return time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC) }
 
 // businessSchedule is the one calendar the playground runs its SLA clock on:
 // Monday to Friday, 09:00 to 17:00 UTC, no holidays. It is the sundial.Schedule
@@ -215,17 +224,19 @@ type session struct {
 	grants []assent.Delegation
 }
 
-var (
+// bridge holds the live sessions the page drives. main makes the one bridge;
+// each handler is a method.
+type bridge struct {
 	mu       sync.Mutex
-	sessions = map[string]*session{}
+	sessions map[string]*session
 	seq      int
-)
+}
 
 // getSession looks up a live session by id under the lock.
-func getSession(id string) (*session, error) {
-	mu.Lock()
-	defer mu.Unlock()
-	s, ok := sessions[id]
+func (b *bridge) getSession(id string) (*session, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s, ok := b.sessions[id]
 	if !ok {
 		return nil, badArg("unknown_session", fmt.Sprintf("no live session %q; submit a chain first, or reload", id))
 	}
@@ -268,7 +279,7 @@ func (r ruleDTO) toRule() (assent.Rule, error) {
 	case "unanimous":
 		return assent.Unanimous(), nil
 	default:
-		return assent.Rule{}, badArg("invalid_argument",
+		return assent.Rule{}, badArg(codeInvalid,
 			fmt.Sprintf("rule.kind must be anyone, quorum or unanimous; got %q", r.Kind))
 	}
 }
@@ -294,7 +305,7 @@ func parseAction(s string) (assent.EscalationAction, error) {
 	case "auto_approve":
 		return assent.AutoApprove, nil
 	default:
-		return 0, badArg("invalid_argument",
+		return 0, badArg(codeInvalid,
 			fmt.Sprintf("escalation.action must be escalate_up, reassign or auto_approve; got %q", s))
 	}
 }
@@ -340,11 +351,11 @@ type delegationDTO struct {
 }
 
 func (d delegationDTO) toDelegation() (assent.Delegation, error) {
-	start, err := parseTimeDefault("delegation.start", d.Start, sessionBase.Add(-24*time.Hour))
+	start, err := parseTimeDefault("delegation.start", d.Start, sessionBase().Add(-24*time.Hour))
 	if err != nil {
 		return assent.Delegation{}, err
 	}
-	end, err := parseTimeDefault("delegation.end", d.End, sessionBase.Add(30*24*time.Hour))
+	end, err := parseTimeDefault("delegation.end", d.End, sessionBase().Add(30*24*time.Hour))
 	if err != nil {
 		return assent.Delegation{}, err
 	}
@@ -375,46 +386,26 @@ func hours(h float64) time.Duration { return time.Duration(h * float64(time.Hour
 // whole state so the page renders the freshly-pending request. A validation
 // failure (an empty step, an unusable rule, a bad escalation) returns the house
 // error object; the chain builder is client-side, so no live state is lost.
-func handleNewSession(in []byte) (any, error) {
+func (b *bridge) handleNewSession(ctx context.Context, in []byte) (any, error) {
 	var spec sessionSpec
-	if err := json.Unmarshal(in, &spec); err != nil {
+	err := json.Unmarshal(in, &spec)
+	if err != nil {
 		return nil, err
 	}
 	if spec.Maker.ID == "" {
-		return nil, badArg("invalid_argument", "a maker id is required")
+		return nil, badArg(codeInvalid, "a maker id is required")
 	}
 	if len(spec.Steps) == 0 {
-		return nil, badArg("invalid_argument", "a chain needs at least one step")
+		return nil, badArg(codeInvalid, "a chain needs at least one step")
 	}
-
 	sched := businessSchedule()
-	chain := make([]assent.Step, 0, len(spec.Steps))
-	for _, sd := range spec.Steps {
-		rule, err := sd.Rule.toRule()
-		if err != nil {
-			return nil, err
-		}
-		approvers := make([]assent.Assignment, 0, len(sd.Approvers))
-		for _, ad := range sd.Approvers {
-			a, aerr := ad.toAssignment()
-			if aerr != nil {
-				return nil, aerr
-			}
-			approvers = append(approvers, a)
-		}
-		st := assent.Step{
-			Name:      sd.Name,
-			Approvers: approvers,
-			Rule:      rule,
-		}
-		if sd.Escalation != nil {
-			esc, eerr := sd.Escalation.toEscalation(sched)
-			if eerr != nil {
-				return nil, eerr
-			}
-			st.Escalation = esc
-		}
-		chain = append(chain, st)
+	chain, err := buildChain(spec.Steps, sched)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := buildGrants(spec.Delegations)
+	if err != nil {
+		return nil, err
 	}
 
 	deleg := assent.NewDelegations()
@@ -427,14 +418,7 @@ func handleNewSession(in []byte) (any, error) {
 		return nil, err
 	}
 
-	id := spec.SessionID
-	mu.Lock()
-	if id == "" {
-		seq++
-		id = fmt.Sprintf("s%d", seq)
-	}
-	mu.Unlock()
-
+	id := b.sessionID(spec.SessionID)
 	reqID := "req-" + id
 	req := assent.Request{
 		ID:      reqID,
@@ -443,33 +427,91 @@ func handleNewSession(in []byte) (any, error) {
 		Subject: spec.Subject,
 		Chain:   chain,
 	}
-	if err := eng.Submit(ctx, req, sessionBase); err != nil {
+	err = eng.Submit(ctx, req, sessionBase())
+	if err != nil {
 		return nil, err
 	}
-
+	for i := range grants {
+		deleg.Add(grants[i])
+	}
 	s := &session{
-		id:    id,
-		eng:   eng,
-		deleg: deleg,
-		reqID: reqID,
-		sched: sched,
-		clock: sessionBase,
-		sod:   spec.SoD,
+		id:     id,
+		eng:    eng,
+		deleg:  deleg,
+		reqID:  reqID,
+		sched:  sched,
+		clock:  sessionBase(),
+		sod:    spec.SoD,
+		grants: grants,
 	}
-	for _, dd := range spec.Delegations {
-		g, gerr := dd.toDelegation()
-		if gerr != nil {
-			return nil, gerr
+
+	b.mu.Lock()
+	b.sessions[id] = s
+	b.mu.Unlock()
+
+	return b.stateOf(ctx, s, nil)
+}
+
+// sessionID returns id, or mints the next "s<n>" id when id is empty.
+func (b *bridge) sessionID(id string) string {
+	if id != "" {
+		return id
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.seq++
+	return fmt.Sprintf("s%d", b.seq)
+}
+
+// buildChain converts the page's step descriptions into the library's steps.
+func buildChain(steps []stepDTO, sched sundial.Schedule) ([]assent.Step, error) {
+	chain := make([]assent.Step, 0, len(steps))
+	for i := range steps {
+		st, err := steps[i].toStep(sched)
+		if err != nil {
+			return nil, err
 		}
-		deleg.Add(g)
-		s.grants = append(s.grants, g)
+		chain = append(chain, st)
 	}
+	return chain, nil
+}
 
-	mu.Lock()
-	sessions[id] = s
-	mu.Unlock()
+// toStep converts one step description: its rule, approvers and optional
+// escalation.
+func (sd *stepDTO) toStep(sched sundial.Schedule) (assent.Step, error) {
+	rule, err := sd.Rule.toRule()
+	if err != nil {
+		return assent.Step{}, err
+	}
+	approvers := make([]assent.Assignment, 0, len(sd.Approvers))
+	for _, ad := range sd.Approvers {
+		a, aerr := ad.toAssignment()
+		if aerr != nil {
+			return assent.Step{}, aerr
+		}
+		approvers = append(approvers, a)
+	}
+	st := assent.Step{Name: sd.Name, Approvers: approvers, Rule: rule}
+	if sd.Escalation != nil {
+		st.Escalation, err = sd.Escalation.toEscalation(sched)
+		if err != nil {
+			return assent.Step{}, err
+		}
+	}
+	return st, nil
+}
 
-	return stateOf(s, nil)
+// buildGrants converts the seed delegations of a session.
+func buildGrants(in []delegationDTO) ([]assent.Delegation, error) {
+	var grants []assent.Delegation
+	for _, dd := range in {
+		g, err := dd.toDelegation()
+		if err != nil {
+			return nil, err
+		}
+		grants = append(grants, g)
+	}
+	return grants, nil
 }
 
 // --- drive: decide / withdraw / reassign / tick -----------------------------
@@ -488,12 +530,12 @@ type decideReq struct {
 // the engine issues — four-eyes, no delegation, not an approver — is embedded in
 // the returned state, not raised as a bridge error, so the page shows the reason
 // beside the unchanged chain. Maps to assent.Engine.Decide.
-func handleDecide(in []byte) (any, error) {
+func (b *bridge) handleDecide(ctx context.Context, in []byte) (any, error) {
 	var req decideReq
 	if err := json.Unmarshal(in, &req); err != nil {
 		return nil, err
 	}
-	s, err := getSession(req.SessionID)
+	s, err := b.getSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +554,7 @@ func handleDecide(in []byte) (any, error) {
 		a := req.OnBehalfOf.toActor()
 		d.OnBehalfOf = &a
 	}
-	return stateOf(s, s.eng.Decide(ctx, s.reqID, d))
+	return b.stateOf(ctx, s, s.eng.Decide(ctx, s.reqID, d))
 }
 
 type withdrawReq struct {
@@ -524,12 +566,12 @@ type withdrawReq struct {
 
 // handleWithdraw moves a pending request to Withdrawn on the maker's word. Maps
 // to assent.Engine.Withdraw.
-func handleWithdraw(in []byte) (any, error) {
+func (b *bridge) handleWithdraw(ctx context.Context, in []byte) (any, error) {
 	var req withdrawReq
 	if err := json.Unmarshal(in, &req); err != nil {
 		return nil, err
 	}
-	s, err := getSession(req.SessionID)
+	s, err := b.getSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -537,7 +579,7 @@ func handleWithdraw(in []byte) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return stateOf(s, s.eng.Withdraw(ctx, s.reqID, req.By.toActor(), req.Reason, at))
+	return b.stateOf(ctx, s, s.eng.Withdraw(ctx, s.reqID, req.By.toActor(), req.Reason, at))
 }
 
 type reassignReq struct {
@@ -552,12 +594,12 @@ type reassignReq struct {
 // handleReassign moves the active step's assignment to another approver. Maps to
 // assent.Engine.Reassign. An empty from is a zero assignment, which the engine
 // reads as "add to" rather than "replace".
-func handleReassign(in []byte) (any, error) {
+func (b *bridge) handleReassign(ctx context.Context, in []byte) (any, error) {
 	var req reassignReq
 	if err := json.Unmarshal(in, &req); err != nil {
 		return nil, err
 	}
-	s, err := getSession(req.SessionID)
+	s, err := b.getSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +613,7 @@ func handleReassign(in []byte) (any, error) {
 	}
 	// from may be a zero assignment (add rather than replace); do not validate it.
 	from := assent.Assignment{User: req.From.User, Group: req.From.Group}
-	return stateOf(s, s.eng.Reassign(ctx, s.reqID, from, to, req.By.toActor(), req.Reason, at))
+	return b.stateOf(ctx, s, s.eng.Reassign(ctx, s.reqID, from, to, req.By.toActor(), req.Reason, at))
 }
 
 type tickReq struct {
@@ -584,12 +626,12 @@ type tickReq struct {
 // wall-clock instant that many working hours ahead — nights and weekends do not
 // count — and assent.Engine.Tick applies any warn or breach that has come due.
 // Ticking again is a no-op past the breach: the escalation is write-once.
-func handleTick(in []byte) (any, error) {
+func (b *bridge) handleTick(ctx context.Context, in []byte) (any, error) {
 	var req tickReq
 	if err := json.Unmarshal(in, &req); err != nil {
 		return nil, err
 	}
-	s, err := getSession(req.SessionID)
+	s, err := b.getSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -601,7 +643,7 @@ func handleTick(in []byte) (any, error) {
 	if terr == nil {
 		s.clock = target
 	}
-	return stateOf(s, terr)
+	return b.stateOf(ctx, s, terr)
 }
 
 type addDelegReq struct {
@@ -616,17 +658,17 @@ type addDelegReq struct {
 // handleAddDelegation registers a grant on the live session's resolver. A grant
 // lets To act on behalf of From, inside the half-open window and for the listed
 // series (empty means every series). Maps to assent.Delegations.Add.
-func handleAddDelegation(in []byte) (any, error) {
+func (b *bridge) handleAddDelegation(ctx context.Context, in []byte) (any, error) {
 	var req addDelegReq
 	if err := json.Unmarshal(in, &req); err != nil {
 		return nil, err
 	}
-	s, err := getSession(req.SessionID)
+	s, err := b.getSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	if req.From.ID == "" || req.To.ID == "" {
-		return nil, badArg("invalid_argument", "a delegation needs both a from and a to actor")
+		return nil, badArg(codeInvalid, "a delegation needs both a from and a to actor")
 	}
 	g, err := delegationDTO{From: req.From, To: req.To, Series: req.Series, Start: req.Start, End: req.End}.toDelegation()
 	if err != nil {
@@ -634,7 +676,7 @@ func handleAddDelegation(in []byte) (any, error) {
 	}
 	s.deleg.Add(g)
 	s.grants = append(s.grants, g)
-	return stateOf(s, nil)
+	return b.stateOf(ctx, s, nil)
 }
 
 type stateReq struct {
@@ -643,16 +685,16 @@ type stateReq struct {
 
 // handleState re-reads the live session and returns its whole state and trail,
 // for a plain re-render.
-func handleState(in []byte) (any, error) {
+func (b *bridge) handleState(ctx context.Context, in []byte) (any, error) {
 	var req stateReq
 	if err := json.Unmarshal(in, &req); err != nil {
 		return nil, err
 	}
-	s, err := getSession(req.SessionID)
+	s, err := b.getSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	return stateOf(s, nil)
+	return b.stateOf(ctx, s, nil)
 }
 
 // --- time helpers -----------------------------------------------------------
@@ -672,6 +714,6 @@ func parseTimeDefault(field, value string, def time.Time) (time.Time, error) {
 	if t, err := time.Parse("2006-01-02", value); err == nil {
 		return t.UTC(), nil
 	}
-	return time.Time{}, badArg("invalid_argument",
+	return time.Time{}, badArg(codeInvalid,
 		fmt.Sprintf("%s must be an RFC 3339 timestamp such as 2026-01-05T09:00:00Z, got %q", field, value))
 }
